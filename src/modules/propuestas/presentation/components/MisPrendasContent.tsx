@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Circle,
   Clock,
   LogOut,
@@ -18,12 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/shared/components/ui/card";
 import { toast } from "@/shared/hooks/useToast";
 import type { Genero } from "@/shared/types";
 import { logoutAction } from "@/modules/auth/presentation/actions";
@@ -175,6 +172,17 @@ export function MisPrendasContent({
   const [isInventarioOpen, setIsInventarioOpen] = useState(false);
   // Obligatoria faltante con la que se abre el inventario (botón "Buscar")
   const [obligatoriaInicial, setObligatoriaInicial] = useState("");
+  // Cuadros minimizados (solo se ve el encabezado de la tarjeta)
+  const [cerrados, setCerrados] = useState<Set<string>>(new Set());
+
+  const toggleCuadro = (cuadroId: string) => {
+    setCerrados((prev) => {
+      const next = new Set(prev);
+      if (next.has(cuadroId)) next.delete(cuadroId);
+      else next.add(cuadroId);
+      return next;
+    });
+  };
   // Prenda para la que se pide la baja ("ya no la tengo")
   const [bajaPrenda, setBajaPrenda] = useState<PrendaAsignadaResumen | null>(
     null,
@@ -312,117 +320,181 @@ export function MisPrendasContent({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
-          {grupos.map((g) => (
-            <Card key={g.cuadroId}>
-              <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-                <div className="min-w-0">
-                  <CardTitle className="text-lg">{g.nombre}</CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {[
-                      (() => {
-                        const lista = obligatoriasPorCuadro.get(g.cuadroId);
-                        const faltan =
-                          lista?.filter((o) => o.estado === "falta").length ??
-                          0;
-                        return faltan > 0
-                          ? `${faltan} ${faltan === 1 ? "obligatoria falta" : "obligatorias faltan"}`
-                          : false;
-                      })(),
-                      g.registradas > 0 && `${g.registradas} en inventario`,
-                      g.pendientes > 0 &&
-                        `${g.pendientes} ${g.pendientes === 1 ? "pendiente" : "pendientes"}`,
-                      g.rechazadas > 0 &&
-                        `${g.rechazadas} ${g.rechazadas === 1 ? "rechazada" : "rechazadas"}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => abrirInventario(g.cuadroId)}
-                  aria-label={`Agregar prenda de ${g.nombre}`}
-                >
-                  <Plus className="h-4 w-4" />
-                  Agregar
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {(() => {
-                  const esPendiente = (item: Item) =>
-                    item.tipo === "anotacion"
-                      ? item.propuesta.estadoRevision === "pendiente"
-                      : item.baja?.estadoRevision === "pendiente";
-                  const pendientes = g.items.filter(esPendiente);
-                  const resto = g.items.filter((item) => !esPendiente(item));
-                  const renderItem = (item: Item) =>
-                    item.tipo === "inventario" ? (
-                      <InventarioItem
-                        key={`i-${item.prenda.id}`}
-                        prenda={item.prenda}
-                        baja={item.baja}
-                        cancelando={
-                          !!item.baja && eliminandoId === item.baja.id
-                        }
-                        onSolicitarBaja={() => setBajaPrenda(item.prenda)}
-                        onCancelarBaja={() =>
-                          item.baja && handleEliminar(item.baja.id)
-                        }
-                      />
-                    ) : (
-                      <AnotacionItem
-                        key={`a-${item.propuesta.id}`}
-                        propuesta={item.propuesta}
-                        eliminando={eliminandoId === item.propuesta.id}
-                        onEditar={() => abrirEdicion(item.propuesta)}
-                        onEliminar={() => handleEliminar(item.propuesta.id)}
-                      />
-                    );
-
-                  const lista = obligatoriasPorCuadro.get(g.cuadroId) ?? [];
-
-                  return (
-                    <>
-                      {lista.length > 0 && (
-                        <ObligatoriasCuadro
-                          obligatorias={lista}
-                          onBuscar={(o) => abrirInventario(o.cuadroId, o.id)}
+        <div className="space-y-3">
+          {grupos.length > 1 && (
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setCerrados(
+                    cerrados.size === grupos.length
+                      ? new Set()
+                      : new Set(grupos.map((g) => g.cuadroId)),
+                  )
+                }
+              >
+                {cerrados.size === grupos.length ? (
+                  <>
+                    <ChevronsUpDown className="h-4 w-4" />
+                    Expandir todos
+                  </>
+                ) : (
+                  <>
+                    <ChevronsDownUp className="h-4 w-4" />
+                    Minimizar todos
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+          <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {grupos.map((g) => {
+              const abierto = !cerrados.has(g.cuadroId);
+              return (
+                <Card key={g.cuadroId}>
+                  <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+                    <h3 className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleCuadro(g.cuadroId)}
+                        aria-expanded={abierto}
+                        aria-controls={`cuadro-${g.cuadroId}`}
+                        className="-m-1 flex w-full min-w-0 items-start gap-2 rounded-md p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ChevronDown
+                          className={`-mt-px h-5 w-5 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                            abierto ? "" : "-rotate-90"
+                          }`}
                         />
-                      )}
-                      {pendientes.length > 0 && (
-                        <section
-                          className={
-                            lista.length > 0
-                              ? "space-y-2 border-t pt-4"
-                              : "space-y-2"
-                          }
-                        >
-                          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            Pendientes de revisión ({pendientes.length})
-                          </h3>
-                          {pendientes.map(renderItem)}
-                        </section>
-                      )}
-                      {resto.length > 0 && (
-                        <section
-                          className={
-                            pendientes.length > 0 || lista.length > 0
-                              ? "space-y-2 border-t pt-4"
-                              : "space-y-2"
-                          }
-                        >
-                          {resto.map(renderItem)}
-                        </section>
-                      )}
-                    </>
-                  );
-                })()}
-              </CardContent>
-            </Card>
-          ))}
+                        <span className="min-w-0">
+                          <span className="block text-lg font-semibold leading-none tracking-tight">
+                            {g.nombre}
+                          </span>
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {[
+                              (() => {
+                                const lista = obligatoriasPorCuadro.get(
+                                  g.cuadroId,
+                                );
+                                const faltan =
+                                  lista?.filter((o) => o.estado === "falta")
+                                    .length ?? 0;
+                                return faltan > 0
+                                  ? `${faltan} ${faltan === 1 ? "obligatoria falta" : "obligatorias faltan"}`
+                                  : false;
+                              })(),
+                              g.registradas > 0 &&
+                                `${g.registradas} en inventario`,
+                              g.pendientes > 0 &&
+                                `${g.pendientes} ${g.pendientes === 1 ? "pendiente" : "pendientes"}`,
+                              g.rechazadas > 0 &&
+                                `${g.rechazadas} ${g.rechazadas === 1 ? "rechazada" : "rechazadas"}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                      </button>
+                    </h3>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => abrirInventario(g.cuadroId)}
+                      aria-label={`Agregar prenda de ${g.nombre}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                      Agregar
+                    </Button>
+                  </CardHeader>
+                  {abierto && (
+                    <CardContent
+                      id={`cuadro-${g.cuadroId}`}
+                      className="space-y-4"
+                    >
+                      {(() => {
+                        const esPendiente = (item: Item) =>
+                          item.tipo === "anotacion"
+                            ? item.propuesta.estadoRevision === "pendiente"
+                            : item.baja?.estadoRevision === "pendiente";
+                        const pendientes = g.items.filter(esPendiente);
+                        const resto = g.items.filter(
+                          (item) => !esPendiente(item),
+                        );
+                        const renderItem = (item: Item) =>
+                          item.tipo === "inventario" ? (
+                            <InventarioItem
+                              key={`i-${item.prenda.id}`}
+                              prenda={item.prenda}
+                              baja={item.baja}
+                              cancelando={
+                                !!item.baja && eliminandoId === item.baja.id
+                              }
+                              onSolicitarBaja={() => setBajaPrenda(item.prenda)}
+                              onCancelarBaja={() =>
+                                item.baja && handleEliminar(item.baja.id)
+                              }
+                            />
+                          ) : (
+                            <AnotacionItem
+                              key={`a-${item.propuesta.id}`}
+                              propuesta={item.propuesta}
+                              eliminando={eliminandoId === item.propuesta.id}
+                              onEditar={() => abrirEdicion(item.propuesta)}
+                              onEliminar={() =>
+                                handleEliminar(item.propuesta.id)
+                              }
+                            />
+                          );
+
+                        const lista =
+                          obligatoriasPorCuadro.get(g.cuadroId) ?? [];
+
+                        return (
+                          <>
+                            {lista.length > 0 && (
+                              <ObligatoriasCuadro
+                                obligatorias={lista}
+                                onBuscar={(o) =>
+                                  abrirInventario(o.cuadroId, o.id)
+                                }
+                              />
+                            )}
+                            {pendientes.length > 0 && (
+                              <section
+                                className={
+                                  lista.length > 0
+                                    ? "space-y-2 border-t pt-4"
+                                    : "space-y-2"
+                                }
+                              >
+                                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Pendientes de revisión ({pendientes.length})
+                                </h3>
+                                {pendientes.map(renderItem)}
+                              </section>
+                            )}
+                            {resto.length > 0 && (
+                              <section
+                                className={
+                                  pendientes.length > 0 || lista.length > 0
+                                    ? "space-y-2 border-t pt-4"
+                                    : "space-y-2"
+                                }
+                              >
+                                {resto.map(renderItem)}
+                              </section>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </CardContent>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
         </div>
       )}
 
