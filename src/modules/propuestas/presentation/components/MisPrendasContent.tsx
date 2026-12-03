@@ -387,6 +387,14 @@ export function MisPrendasContent({
         cuadros={cuadros}
         cuadroIdInicial={cuadroInicial}
         onSaved={() => router.refresh()}
+        nombresTomados={[
+          ...prendasAsignadas.map((p) => p.nombre),
+          ...propuestas
+            .filter(
+              (p) => p.tipo === "alta" && p.estadoRevision === "pendiente",
+            )
+            .map((p) => p.nombre),
+        ]}
         onAnotarNueva={(cuadroId) => {
           setIsInventarioOpen(false);
           abrirNueva(cuadroId);

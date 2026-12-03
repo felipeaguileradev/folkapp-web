@@ -29,6 +29,18 @@ interface AsignarPrendaBailarinDialogProps {
   bailarinId: string;
   genero: GeneroBailarin;
   cuadrosMap: Record<string, string>;
+  /** Nombres de las prendas que el bailarín ya tiene asignadas */
+  nombresAsignados?: string[];
+}
+
+/** Nombre comparable: sin mayúsculas, tildes ni espacios sobrantes. */
+function normalizarNombre(nombre: string): string {
+  return nombre
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function AsignarPrendaBailarinDialog({
@@ -37,6 +49,7 @@ export function AsignarPrendaBailarinDialog({
   bailarinId,
   genero,
   cuadrosMap,
+  nombresAsignados = [],
 }: AsignarPrendaBailarinDialogProps) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -45,6 +58,7 @@ export function AsignarPrendaBailarinDialog({
   const [searchQuery, setSearchQuery] = useState("");
   const [prendas, setPrendas] = useState<PrendaDisponibleOption[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [mostrarRepetidas, setMostrarRepetidas] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -59,11 +73,42 @@ export function AsignarPrendaBailarinDialog({
 
     setSelectedIds(new Set());
     setSearchQuery("");
+    setMostrarRepetidas(false);
     setError(null);
   }, [open, genero]);
 
+  const asignadosSet = useMemo(
+    () => new Set(nombresAsignados.map(normalizarNombre)),
+    [nombresAsignados],
+  );
+
+  // Prendas repetidas: mismo nombre que una que el bailarín ya tiene o que
+  // ya se eligió en este diálogo. Se ocultan por defecto (no las elegidas).
+  const esRepetida = useMemo(() => {
+    const seleccionadosSet = new Set(
+      prendas
+        .filter((p) => selectedIds.has(p.id))
+        .map((p) => normalizarNombre(p.nombre)),
+    );
+    return (p: PrendaDisponibleOption) => {
+      if (selectedIds.has(p.id)) return false;
+      const nombre = normalizarNombre(p.nombre);
+      return asignadosSet.has(nombre) || seleccionadosSet.has(nombre);
+    };
+  }, [prendas, selectedIds, asignadosSet]);
+
+  const cantidadRepetidas = useMemo(
+    () => prendas.filter(esRepetida).length,
+    [prendas, esRepetida],
+  );
+
   const filteredPrendas = useMemo(() => {
-    if (!searchQuery.trim()) return prendas;
+    // Al buscar se muestran todas, incluidas las repetidas.
+    if (!searchQuery.trim()) {
+      return mostrarRepetidas
+        ? prendas
+        : prendas.filter((p) => !esRepetida(p));
+    }
     const query = searchQuery.toLowerCase();
     return prendas.filter(
       (p) =>
@@ -74,7 +119,7 @@ export function AsignarPrendaBailarinDialog({
         p.tallaONumero?.toLowerCase().includes(query) ||
         p.identificadorFisico?.toLowerCase().includes(query),
     );
-  }, [prendas, searchQuery]);
+  }, [prendas, searchQuery, mostrarRepetidas, esRepetida]);
 
   const selectedPrendas = prendas.filter((p) => selectedIds.has(p.id));
 
@@ -208,7 +253,9 @@ export function AsignarPrendaBailarinDialog({
                 <div className="p-4 text-center">
                   <Package className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
                   <p className="text-sm text-muted-foreground">
-                    No hay prendas disponibles
+                    {cantidadRepetidas > 0 && !mostrarRepetidas && !searchQuery.trim()
+                      ? "Solo quedan prendas que el bailarín ya tiene"
+                      : "No hay prendas disponibles"}
                   </p>
                 </div>
               ) : (
@@ -268,6 +315,14 @@ export function AsignarPrendaBailarinDialog({
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {esRepetida(prenda) && (
+                            <Badge
+                              variant="outline"
+                              className="text-xs text-muted-foreground"
+                            >
+                              Repetida
+                            </Badge>
+                          )}
                           <Badge variant="secondary" className="text-xs">
                             {prenda.categoria}
                           </Badge>
@@ -284,9 +339,22 @@ export function AsignarPrendaBailarinDialog({
               )}
             </div>
 
-            <p className="text-xs text-muted-foreground">
-              {filteredPrendas.length} prendas disponibles
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {filteredPrendas.length} prendas disponibles
+              </p>
+              {cantidadRepetidas > 0 && !searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setMostrarRepetidas((v) => !v)}
+                  className="text-xs text-primary hover:underline"
+                >
+                  {mostrarRepetidas
+                    ? "Ocultar repetidas"
+                    : `Mostrar repetidas (${cantidadRepetidas} ocultas)`}
+                </button>
+              )}
+            </div>
           </div>
 
           <DialogFooter>

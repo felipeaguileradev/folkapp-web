@@ -485,6 +485,7 @@ export function BailarinProfile({
         bailarinId={bailarin.id}
         genero={bailarin.genero}
         cuadrosMap={cuadrosMap}
+        nombresAsignados={(prendasAsignadas ?? []).map((p) => p.nombre)}
       />
 
       {/* Detalle Prenda Dialog */}

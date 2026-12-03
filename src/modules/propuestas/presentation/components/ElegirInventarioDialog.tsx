@@ -48,10 +48,17 @@ interface ElegirInventarioDialogProps {
   onSaved: () => void;
   /** Cambiar al formulario de prenda nueva (no está en el inventario) */
   onAnotarNueva: (cuadroId: string) => void;
+  /** Nombres de prendas que ya tiene o anotó: sus iguales se ocultan */
+  nombresTomados?: string[];
 }
 
 function normalizar(texto: string): string {
   return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Nombre comparable para detectar prendas repetidas. */
+function normalizarNombre(nombre: string): string {
+  return normalizar(nombre).replace(/\s+/g, " ").trim();
 }
 
 export function ElegirInventarioDialog({
@@ -61,6 +68,7 @@ export function ElegirInventarioDialog({
   cuadroIdInicial = "",
   onSaved,
   onAnotarNueva,
+  nombresTomados = [],
 }: ElegirInventarioDialogProps) {
   const [catalogo, setCatalogo] = useState<CatalogoPrenda[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +77,7 @@ export function ElegirInventarioDialog({
   const [categoria, setCategoria] = useState(TODOS);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [mostrarRepetidas, setMostrarRepetidas] = useState(false);
 
   // Cargar el inventario cada vez que se abre (puede haber cambiado)
   useEffect(() => {
@@ -77,6 +86,7 @@ export function ElegirInventarioDialog({
     setCatalogo(null);
     setError(null);
     setSeleccion(new Set());
+    setMostrarRepetidas(false);
     obtenerCatalogoAction().then((result) => {
       if (cancelled) return;
       if (result.success) setCatalogo(result.data);
@@ -87,9 +97,27 @@ export function ElegirInventarioDialog({
     };
   }, [open]);
 
-  const filtradas = useMemo(() => {
+  // Repetidas: mismo nombre que una que ya es suya, ya anotó o ya marcó en
+  // este diálogo. Se ocultan por defecto, salvo al buscar.
+  const esRepetida = useMemo(() => {
+    const tomados = new Set([
+      ...nombresTomados.map(normalizarNombre),
+      ...(catalogo ?? [])
+        .filter((p) => p.esMia || p.yaAnotada || seleccion.has(p.id))
+        .map((p) => normalizarNombre(p.nombre)),
+    ]);
+    return (p: CatalogoPrenda) =>
+      !p.esMia &&
+      !p.yaAnotada &&
+      !seleccion.has(p.id) &&
+      tomados.has(normalizarNombre(p.nombre));
+  }, [catalogo, seleccion, nombresTomados]);
+
+  const q = normalizar(busqueda.trim());
+
+  // Filtradas por cuadro, categoría y búsqueda (incluye repetidas)
+  const coincidentes = useMemo(() => {
     if (!catalogo) return [];
-    const q = normalizar(busqueda.trim());
     return catalogo.filter((p) => {
       if (cuadroId !== TODOS && !prendaUsaCuadro(p, cuadroId)) return false;
       if (categoria !== TODOS && p.categoria !== categoria) return false;
@@ -100,7 +128,20 @@ export function ElegirInventarioDialog({
           .join(" "),
       ).includes(q);
     });
-  }, [catalogo, busqueda, cuadroId, categoria]);
+  }, [catalogo, q, cuadroId, categoria]);
+
+  const cantidadRepetidas = useMemo(
+    () => (q ? 0 : coincidentes.filter(esRepetida).length),
+    [coincidentes, esRepetida, q],
+  );
+
+  const filtradas = useMemo(
+    () =>
+      q || mostrarRepetidas
+        ? coincidentes
+        : coincidentes.filter((p) => !esRepetida(p)),
+    [coincidentes, esRepetida, mostrarRepetidas, q],
+  );
 
   const visibles = filtradas.slice(0, MAX_VISIBLES);
 
@@ -204,7 +245,9 @@ export function ElegirInventarioDialog({
             </div>
           ) : visibles.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">
-              No hay prendas que coincidan.
+              {cantidadRepetidas > 0 && !mostrarRepetidas
+                ? "Solo quedan prendas iguales a las que ya tienes."
+                : "No hay prendas que coincidan."}
             </p>
           ) : (
             <ul className="divide-y">
@@ -241,6 +284,14 @@ export function ElegirInventarioDialog({
                             ` · ${p.identificadorFisico}`}
                         </p>
                       </div>
+                      {esRepetida(p) && (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 text-muted-foreground"
+                        >
+                          Repetida
+                        </Badge>
+                      )}
                       {p.esMia ? (
                         <Badge variant="outline" className="shrink-0">
                           Ya es tuya
@@ -264,11 +315,28 @@ export function ElegirInventarioDialog({
           )}
         </div>
 
-        {filtradas.length > MAX_VISIBLES && (
-          <p className="-mt-2 text-xs text-muted-foreground">
-            Se muestran {MAX_VISIBLES} de {filtradas.length}. Usa la búsqueda o
-            los filtros para encontrar la tuya.
-          </p>
+        {(filtradas.length > MAX_VISIBLES || cantidadRepetidas > 0) && (
+          <div className="-mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {filtradas.length > MAX_VISIBLES ? (
+              <p>
+                Se muestran {MAX_VISIBLES} de {filtradas.length}. Usa la
+                búsqueda o los filtros para encontrar la tuya.
+              </p>
+            ) : (
+              <span />
+            )}
+            {cantidadRepetidas > 0 && (
+              <button
+                type="button"
+                onClick={() => setMostrarRepetidas((v) => !v)}
+                className="text-primary hover:underline"
+              >
+                {mostrarRepetidas
+                  ? "Ocultar repetidas"
+                  : `Mostrar repetidas (${cantidadRepetidas} ocultas)`}
+              </button>
+            )}
+          </div>
         )}
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-0">
