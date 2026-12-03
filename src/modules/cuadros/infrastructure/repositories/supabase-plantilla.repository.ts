@@ -31,23 +31,31 @@ export class SupabasePlantillaRepository implements PlantillaRepository {
   ): Promise<void> {
     const supabase = createClient();
 
-    // Eliminar ítems existentes para esta combinación cuadro-género
-    const { error: deleteError } = await supabase
+    // Eliminar solo los ítems que ya no están (sus vínculos con prendas se
+    // borran en cascada); los que siguen se actualizan en su lugar
+    let deleteQuery = supabase
       .from("plantilla_vestuario")
       .delete()
       .eq("cuadro_id", cuadroId)
       .eq("genero", genero);
+    if (items.length > 0) {
+      deleteQuery = deleteQuery.not(
+        "id",
+        "in",
+        `(${items.map((item) => item.id).join(",")})`,
+      );
+    }
+    const { error: deleteError } = await deleteQuery;
 
     if (deleteError)
       throw new Error(`Error deleting plantilla items: ${deleteError.message}`);
 
-    // Insertar los nuevos ítems (si hay alguno)
     if (items.length === 0) return;
 
     const rows = items.map(PlantillaMapper.toRow);
     const { error: insertError } = await supabase
       .from("plantilla_vestuario")
-      .insert(rows);
+      .upsert(rows, { onConflict: "id" });
 
     if (insertError)
       throw new Error(

@@ -104,6 +104,7 @@ export function PlantillaEditor({
     const validItems = items.filter((item) => item.nombrePrenda.trim());
 
     const input = validItems.map((item) => ({
+      id: item.id,
       cuadroId,
       genero,
       categoria: item.categoria,

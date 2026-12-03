@@ -23,7 +23,8 @@ export interface GestionarPlantillaInput {
 
 /**
  * Caso de uso: Gestionar la plantilla de vestuario de un cuadro-género.
- * Reemplaza todos los ítems de plantilla para la combinación cuadro-género.
+ * Reemplaza los ítems de plantilla para la combinación cuadro-género,
+ * conservando los existentes (por ID) para no perder sus vínculos.
  * Valida que no se excedan 30 ítems por cuadro-género.
  */
 export async function gestionarPlantilla(
@@ -75,9 +76,10 @@ export async function gestionarPlantilla(
   }
 
   try {
-    // Construir los ítems de plantilla con IDs generados
+    // Conservar el ID de los ítems existentes (las prendas vinculadas a
+    // ellos siguen cubriéndolos); generar uno para los nuevos
     const plantillaItems: PlantillaItem[] = items.map((item, index) => ({
-      id: crypto.randomUUID(),
+      id: item.id ?? crypto.randomUUID(),
       cuadroId,
       genero,
       categoria: item.categoria,

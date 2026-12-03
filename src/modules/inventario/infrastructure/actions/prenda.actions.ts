@@ -309,6 +309,8 @@ export interface PrendaDisponibleOption {
   tallaONumero: string | null;
   identificadorFisico: string | null;
   propietario: string;
+  /** Ítems de plantilla (prendas obligatorias) que cubre */
+  plantillaItemIds: string[];
 }
 
 /**
@@ -345,7 +347,21 @@ export async function obtenerPrendasDisponiblesAction(
     tallaONumero: row.talla_o_numero,
     identificadorFisico: row.identificador_fisico,
     propietario: row.propietario,
+    plantillaItemIds: [],
   }));
+
+  // Vínculos con la plantilla: si fallan (ej. migración sin aplicar) se
+  // sigue sin ellos. Se lee la tabla completa (es chica: ~una fila por
+  // prenda) para no armar URLs enormes con .in() de cientos de IDs.
+  if (prendas.length > 0) {
+    const { data: vinculos } = await supabase
+      .from("prendas_plantilla")
+      .select("prenda_id, plantilla_item_id");
+    const porPrenda = new Map(prendas.map((p) => [p.id, p]));
+    for (const v of vinculos ?? []) {
+      porPrenda.get(v.prenda_id)?.plantillaItemIds.push(v.plantilla_item_id);
+    }
+  }
 
   return { success: true, data: prendas };
 }

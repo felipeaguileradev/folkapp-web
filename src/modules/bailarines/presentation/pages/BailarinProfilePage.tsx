@@ -5,6 +5,15 @@ import { BailarinProfile } from "../components/BailarinProfile";
 import { notFound } from "next/navigation";
 import { obtenerAccesoBailarin } from "../../infrastructure/acceso.queries";
 import type { Prenda } from "@/modules/inventario/domain/entities";
+import type { PlantillaItem } from "@/modules/cuadros/domain";
+import {
+  armarVestuarioBailarin,
+  type VinculoPrendaPlantilla,
+} from "@/modules/cuadros/domain/rules";
+import {
+  PlantillaMapper,
+  type PlantillaRow,
+} from "@/modules/cuadros/infrastructure/mappers";
 
 interface BailarinProfilePageProps {
   bailarinId: string;
@@ -52,6 +61,44 @@ export async function BailarinProfilePage({
     // Si falla la carga de prendas, continuar con array vacío
   }
 
+  // Prendas obligatorias de los cuadros que baila (según su género)
+  const plantillasPorCuadro: Record<string, PlantillaItem[]> = {};
+  if (bailarin.cuadrosActivos.length > 0) {
+    const { data } = await supabase
+      .from("plantilla_vestuario")
+      .select("*")
+      .in("cuadro_id", bailarin.cuadrosActivos)
+      .eq("genero", bailarin.genero)
+      .order("orden");
+    for (const row of (data ?? []) as PlantillaRow[]) {
+      const item = PlantillaMapper.toDomain(row);
+      (plantillasPorCuadro[item.cuadroId] ??= []).push(item);
+    }
+  }
+
+  // Vínculos prenda → ítem de plantilla (si fallan se usa solo el nombre)
+  let vinculos: VinculoPrendaPlantilla[] = [];
+  if (prendasAsignadas.length > 0) {
+    const { data } = await supabase
+      .from("prendas_plantilla")
+      .select("prenda_id, plantilla_item_id")
+      .in(
+        "prenda_id",
+        prendasAsignadas.map((p) => p.id),
+      );
+    vinculos = (data ?? []).map((v) => ({
+      prendaId: v.prenda_id,
+      plantillaItemId: v.plantilla_item_id,
+    }));
+  }
+
+  const vestuario = armarVestuarioBailarin({
+    cuadrosActivos: bailarin.cuadrosActivos,
+    plantillasPorCuadro,
+    prendas: prendasAsignadas,
+    vinculos,
+  });
+
   const acceso = await obtenerAccesoBailarin(bailarinId).catch(() => null);
 
   return (
@@ -60,6 +107,7 @@ export async function BailarinProfilePage({
         bailarin={bailarin}
         cuadrosMap={cuadrosMap}
         prendasAsignadas={prendasAsignadas}
+        vestuario={vestuario}
         accesoEmail={acceso?.email ?? null}
       />
     </div>

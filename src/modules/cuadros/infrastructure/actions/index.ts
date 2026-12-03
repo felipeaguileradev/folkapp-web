@@ -5,3 +5,7 @@ export {
   obtenerCuadrosAction,
   gestionarPlantillaAction,
 } from "./cuadro.actions";
+export {
+  vincularPrendaPlantillaAction,
+  desvincularPrendaPlantillaAction,
+} from "./vinculo-plantilla.actions";

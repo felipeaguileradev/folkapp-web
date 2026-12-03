@@ -12,9 +12,13 @@ import {
   UserX,
   UserMinus,
   Calendar,
+  CheckCircle2,
+  Circle,
+  Link2,
   Plus,
   Ruler,
   Shirt,
+  Unlink,
 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -40,15 +44,19 @@ import {
 import { toast } from "@/shared/hooks/useToast";
 import type { Bailarin } from "../../domain";
 import type { Prenda } from "@/modules/inventario/domain/entities";
+import { cuadrosDePrenda } from "@/modules/inventario/domain/rules";
+import type { PlantillaItem } from "@/modules/cuadros/domain";
+import type { SeccionVestuario } from "@/modules/cuadros/domain/rules";
 import {
-  cuadroParaAgrupar,
-  cuadrosDePrenda,
-} from "@/modules/inventario/domain/rules";
+  vincularPrendaPlantillaAction,
+  desvincularPrendaPlantillaAction,
+} from "@/modules/cuadros/infrastructure/actions";
 import { toggleActivoAction } from "../../infrastructure/actions";
 import { BailarinFormDialog } from "./BailarinFormDialog";
 import { TallasSection } from "./TallasSection";
 import { AsignarPrendaBailarinDialog } from "./AsignarPrendaBailarinDialog";
 import { AccesoPortalCard } from "./AccesoPortalCard";
+import { CubrirRequeridoDialog } from "./CubrirRequeridoDialog";
 import { TraspasoDialog } from "@/modules/movimientos/presentation/components";
 import { desasignarPrendaAction } from "@/modules/movimientos/infrastructure/actions";
 
@@ -56,6 +64,8 @@ interface BailarinProfileProps {
   bailarin: Bailarin;
   cuadrosMap: Record<string, string>;
   prendasAsignadas?: Prenda[];
+  /** Prendas obligatorias por cuadro y prendas del bailarín */
+  vestuario: SeccionVestuario<PlantillaItem, Prenda>[];
   accesoEmail?: string | null;
 }
 
@@ -63,6 +73,7 @@ export function BailarinProfile({
   bailarin,
   cuadrosMap,
   prendasAsignadas,
+  vestuario,
   accesoEmail = null,
 }: BailarinProfileProps) {
   const router = useRouter();
@@ -72,6 +83,50 @@ export function BailarinProfile({
   const [isAsignarOpen, setIsAsignarOpen] = useState(false);
   const [desasignandoId, setDesasignandoId] = useState<string | null>(null);
   const [detallePrenda, setDetallePrenda] = useState<Prenda | null>(null);
+  const [cubriendo, setCubriendo] = useState<PlantillaItem | null>(null);
+  const [vinculandoId, setVinculandoId] = useState<string | null>(null);
+
+  const faltantesTotal = vestuario.reduce(
+    (total, s) => total + (s.total - s.cubiertos),
+    0,
+  );
+
+  /** Prendas del bailarín que podrían cubrir el ítem: misma categoría y
+   *  que no cubren ya otra obligatoria de ese cuadro */
+  const prendasPropiasPara = (item: PlantillaItem | null): Prenda[] => {
+    if (!item) return [];
+    const seccion = vestuario.find((s) => s.cuadroId === item.cuadroId);
+    const cubriendoOtra = new Set(
+      (seccion?.requeridos ?? []).flatMap((r) =>
+        r.prenda ? [r.prenda.id] : [],
+      ),
+    );
+    return (prendasAsignadas ?? []).filter(
+      (p) => p.categoria === item.categoria && !cubriendoOtra.has(p.id),
+    );
+  };
+
+  const handleVinculo = async (
+    prendaId: string,
+    item: PlantillaItem,
+    vincular: boolean,
+  ) => {
+    setVinculandoId(prendaId);
+    const action = vincular
+      ? vincularPrendaPlantillaAction
+      : desvincularPrendaPlantillaAction;
+    const result = await action({ prendaId, plantillaItemId: item.id });
+    if (result.success) {
+      router.refresh();
+    } else {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: result.error,
+      });
+    }
+    setVinculandoId(null);
+  };
 
   const handleDesasignar = async (prendaId: string) => {
     setDesasignandoId(prendaId);
@@ -111,6 +166,17 @@ export function BailarinProfile({
   const handleEditSuccess = () => {
     setIsEditOpen(false);
     router.refresh();
+  };
+
+  const accionesFila = {
+    onVer: setDetallePrenda,
+    onTraspasar: setTraspasoPrendaId,
+    onDesasignar: handleDesasignar,
+    onVincular: (prendaId: string, item: PlantillaItem) =>
+      handleVinculo(prendaId, item, true),
+    onDesvincular: (prendaId: string, item: PlantillaItem) =>
+      handleVinculo(prendaId, item, false),
+    ocupadoId: desasignandoId ?? vinculandoId,
   };
 
   return (
@@ -236,180 +302,155 @@ export function BailarinProfile({
         </div>
       </div>
 
-      {/* Prendas asignadas */}
-      {(() => {
-        // Agrupar prendas por cuadro y ordenar por categoría
-        const CATEGORIA_ORDER = [
-          "Tocado",
-          "Ropa superior",
-          "Ropa inferior",
-          "Calzado",
-          "Accesorio",
-          "Joyería",
-        ];
-        const prendasPorCuadro: Record<string, Prenda[]> = {};
-        for (const prenda of prendasAsignadas ?? []) {
-          // Prendas de varios cuadros: bajo el cuadro que baila el bailarín
-          const cuadroNombre =
-            cuadrosMap[cuadroParaAgrupar(prenda, bailarin.cuadrosActivos)] ??
-            "Sin cuadro";
-          if (!prendasPorCuadro[cuadroNombre]) {
-            prendasPorCuadro[cuadroNombre] = [];
-          }
-          prendasPorCuadro[cuadroNombre].push(prenda);
-        }
-        for (const key of Object.keys(prendasPorCuadro)) {
-          prendasPorCuadro[key].sort(
-            (a, b) =>
-              CATEGORIA_ORDER.indexOf(a.categoria) -
-              CATEGORIA_ORDER.indexOf(b.categoria),
-          );
-        }
-
-        return (
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Shirt className="h-4 w-4" />
-                Prendas asignadas ({(prendasAsignadas ?? []).length})
-              </CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsAsignarOpen(true)}
-              >
-                <Plus className="h-4 w-4 mr-1" />
-                Asignar prenda
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              {(prendasAsignadas ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-4">
-                  No tiene prendas asignadas
-                </p>
-              ) : (
-                Object.entries(prendasPorCuadro).map(
-                  ([cuadroNombre, prendas]) => (
-                    <div key={cuadroNombre} className="space-y-2">
-                      <h4 className="text-sm font-semibold text-muted-foreground">
-                        {cuadroNombre}
-                      </h4>
-                      <div className="space-y-1.5">
-                        {prendas.map((prenda) => (
-                          <TooltipProvider key={prenda.id} delayDuration={300}>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <div className="flex items-center justify-between rounded-lg border px-3 py-2 cursor-default">
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-medium truncate">
-                                      {prenda.nombre}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground font-mono">
-                                      {prenda.codigoIdentificador}
-                                    </p>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <Badge
-                                      variant="secondary"
-                                      className="text-xs"
-                                    >
-                                      {prenda.categoria}
-                                    </Badge>
-                                    <TooltipProvider delayDuration={200}>
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            onClick={() =>
-                                              setDetallePrenda(prenda)
-                                            }
-                                          >
-                                            <Eye className="h-4 w-4" />
-                                          </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>Ver</TooltipContent>
-                                      </Tooltip>
-                                    </TooltipProvider>
-                                    <TooltipProvider delayDuration={200}>
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            onClick={() =>
-                                              setTraspasoPrendaId(prenda.id)
-                                            }
-                                          >
-                                            <ArrowLeftRight className="h-4 w-4" />
-                                          </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                          Traspasar
-                                        </TooltipContent>
-                                      </Tooltip>
-                                    </TooltipProvider>
-                                    <TooltipProvider delayDuration={200}>
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            onClick={() =>
-                                              handleDesasignar(prenda.id)
-                                            }
-                                            disabled={
-                                              desasignandoId === prenda.id
-                                            }
-                                          >
-                                            <UserMinus className="h-4 w-4" />
-                                          </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                          Desasignar
-                                        </TooltipContent>
-                                      </Tooltip>
-                                    </TooltipProvider>
-                                  </div>
-                                </div>
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="max-w-xs">
-                                <div className="space-y-1 text-xs">
-                                  <p className="font-medium">{prenda.nombre}</p>
-                                  {prenda.color && <p>Color: {prenda.color}</p>}
-                                  {prenda.tallaONumero && (
-                                    <p>Talla: {prenda.tallaONumero}</p>
-                                  )}
-                                  {prenda.identificadorFisico && (
-                                    <p>
-                                      ID físico: {prenda.identificadorFisico}
-                                    </p>
-                                  )}
-                                  <p>Estado: {prenda.estado}</p>
-                                  <p>Dueño: {prenda.propietario}</p>
-                                  {prenda.ubicacion && (
-                                    <p>Ubicación: {prenda.ubicacion}</p>
-                                  )}
-                                  {prenda.comentarios && (
-                                    <p>Notas: {prenda.comentarios}</p>
-                                  )}
-                                </div>
-                              </TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
-                        ))}
+      {/* Vestuario: prendas obligatorias por cuadro y prendas asignadas */}
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Shirt className="h-4 w-4" />
+              Vestuario
+            </CardTitle>
+            <p className="text-sm text-muted-foreground mt-1">
+              {(prendasAsignadas ?? []).length}{" "}
+              {(prendasAsignadas ?? []).length === 1
+                ? "prenda asignada"
+                : "prendas asignadas"}
+              {faltantesTotal > 0 &&
+                ` · ${faltantesTotal} ${faltantesTotal === 1 ? "obligatoria" : "obligatorias"} por asignar`}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsAsignarOpen(true)}
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Asignar prenda
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {vestuario.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-4">
+              No baila ningún cuadro ni tiene prendas asignadas
+            </p>
+          ) : (
+            vestuario.map((seccion) => (
+              <section key={seccion.cuadroId} className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-sm font-semibold">
+                    {cuadrosMap[seccion.cuadroId] ?? "Sin cuadro"}
+                    {!seccion.activo && (
+                      <span className="font-normal text-xs text-muted-foreground">
+                        {" "}
+                        · no lo baila
+                      </span>
+                    )}
+                  </h4>
+                  {seccion.total > 0 && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {seccion.cubiertos}/{seccion.total}
+                      </span>
+                      <div className="h-1.5 w-24 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={
+                            seccion.cubiertos === seccion.total
+                              ? "h-full bg-emerald-600"
+                              : "h-full bg-primary"
+                          }
+                          style={{
+                            width: `${(seccion.cubiertos / seccion.total) * 100}%`,
+                          }}
+                        />
                       </div>
                     </div>
-                  ),
-                )
-              )}
-            </CardContent>
-          </Card>
-        );
-      })()}
+                  )}
+                </div>
+
+                {seccion.activo && seccion.total === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Este cuadro no tiene prendas obligatorias definidas.{" "}
+                    <Link
+                      href={`/cuadros/${seccion.cuadroId}`}
+                      className="text-primary hover:underline"
+                    >
+                      Definirlas
+                    </Link>
+                  </p>
+                )}
+
+                {seccion.requeridos.length > 0 && (
+                  <div className="space-y-1.5">
+                    {seccion.requeridos.map((req) =>
+                      req.prenda ? (
+                        <FilaPrenda
+                          key={req.item.id}
+                          prenda={req.prenda}
+                          requerido={req.item}
+                          via={req.via}
+                          {...accionesFila}
+                        />
+                      ) : (
+                        <div
+                          key={req.item.id}
+                          className="flex items-center gap-3 rounded-lg border border-dashed px-3 py-2"
+                        >
+                          <Circle className="h-4 w-4 shrink-0 text-amber-600" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium truncate">
+                              {req.item.nombrePrenda}
+                            </p>
+                            <p className="text-xs text-amber-700">
+                              Falta · {req.item.categoria}
+                            </p>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setCubriendo(req.item)}
+                          >
+                            Asignar
+                          </Button>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
+
+                {seccion.otras.length > 0 && (
+                  <div className="space-y-1.5">
+                    {seccion.total > 0 && (
+                      <p className="text-xs font-medium text-muted-foreground pt-2">
+                        Otras prendas
+                      </p>
+                    )}
+                    {seccion.otras.map((prenda) => (
+                      <FilaPrenda
+                        key={prenda.id}
+                        prenda={prenda}
+                        {...accionesFila}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Cubrir prenda obligatoria */}
+      <CubrirRequeridoDialog
+        open={!!cubriendo}
+        onOpenChange={(open) => {
+          if (!open) setCubriendo(null);
+        }}
+        bailarinId={bailarin.id}
+        genero={bailarin.genero}
+        item={cubriendo}
+        prendasPropias={prendasPropiasPara(cubriendo)}
+        cuadrosMap={cuadrosMap}
+      />
 
       {/* Edit Dialog */}
       <BailarinFormDialog
@@ -563,5 +604,143 @@ export function BailarinProfile({
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+interface FilaPrendaProps {
+  prenda: Prenda;
+  /** Prenda obligatoria que cubre, si cubre alguna */
+  requerido?: PlantillaItem;
+  via?: "vinculo" | "nombre" | null;
+  onVer: (prenda: Prenda) => void;
+  onTraspasar: (prendaId: string) => void;
+  onDesasignar: (prendaId: string) => void;
+  onVincular: (prendaId: string, item: PlantillaItem) => void;
+  onDesvincular: (prendaId: string, item: PlantillaItem) => void;
+  ocupadoId: string | null;
+}
+
+function AccionIcono({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            onClick={onClick}
+            disabled={disabled}
+            aria-label={label}
+          >
+            {children}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function FilaPrenda({
+  prenda,
+  requerido,
+  via,
+  onVer,
+  onTraspasar,
+  onDesasignar,
+  onVincular,
+  onDesvincular,
+  ocupadoId,
+}: FilaPrendaProps) {
+  const ocupado = ocupadoId === prenda.id;
+  const nombreDistinto =
+    requerido &&
+    requerido.nombrePrenda.trim().toLowerCase() !==
+      prenda.nombre.trim().toLowerCase();
+
+  return (
+    <TooltipProvider delayDuration={300}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="flex items-center gap-3 rounded-lg border px-3 py-2 cursor-default">
+            {requerido && (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium truncate">{prenda.nombre}</p>
+              <p className="text-xs text-muted-foreground truncate">
+                <span className="font-mono">{prenda.codigoIdentificador}</span>
+                {nombreDistinto && ` · ${requerido.nombrePrenda}`}
+                {via === "nombre" && " · coincide por nombre"}
+              </p>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <Badge variant="secondary" className="text-xs">
+                {prenda.categoria}
+              </Badge>
+              {requerido && via === "nombre" && (
+                <AccionIcono
+                  label={`Confirmar como “${requerido.nombrePrenda}”`}
+                  onClick={() => onVincular(prenda.id, requerido)}
+                  disabled={ocupado}
+                >
+                  <Link2 className="h-4 w-4" />
+                </AccionIcono>
+              )}
+              {requerido && via === "vinculo" && (
+                <AccionIcono
+                  label={`No es “${requerido.nombrePrenda}”: desvincular`}
+                  onClick={() => onDesvincular(prenda.id, requerido)}
+                  disabled={ocupado}
+                >
+                  <Unlink className="h-4 w-4" />
+                </AccionIcono>
+              )}
+              <AccionIcono label="Ver" onClick={() => onVer(prenda)}>
+                <Eye className="h-4 w-4" />
+              </AccionIcono>
+              <AccionIcono
+                label="Traspasar"
+                onClick={() => onTraspasar(prenda.id)}
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+              </AccionIcono>
+              <AccionIcono
+                label="Desasignar"
+                onClick={() => onDesasignar(prenda.id)}
+                disabled={ocupado}
+              >
+                <UserMinus className="h-4 w-4" />
+              </AccionIcono>
+            </div>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-xs">
+          <div className="space-y-1 text-xs">
+            <p className="font-medium">{prenda.nombre}</p>
+            {prenda.color && <p>Color: {prenda.color}</p>}
+            {prenda.tallaONumero && <p>Talla: {prenda.tallaONumero}</p>}
+            {prenda.identificadorFisico && (
+              <p>ID físico: {prenda.identificadorFisico}</p>
+            )}
+            <p>Estado: {prenda.estado}</p>
+            <p>Dueño: {prenda.propietario}</p>
+            {prenda.ubicacion && <p>Ubicación: {prenda.ubicacion}</p>}
+            {prenda.comentarios && <p>Notas: {prenda.comentarios}</p>}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
