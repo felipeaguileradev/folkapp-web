@@ -44,6 +44,7 @@ import { toggleActivoAction } from "../../infrastructure/actions";
 import { BailarinFormDialog } from "./BailarinFormDialog";
 import { TallasSection } from "./TallasSection";
 import { AsignarPrendaBailarinDialog } from "./AsignarPrendaBailarinDialog";
+import { AccesoPortalCard } from "./AccesoPortalCard";
 import { TraspasoDialog } from "@/modules/movimientos/presentation/components";
 import { desasignarPrendaAction } from "@/modules/movimientos/infrastructure/actions";
 
@@ -51,12 +52,14 @@ interface BailarinProfileProps {
   bailarin: Bailarin;
   cuadrosMap: Record<string, string>;
   prendasAsignadas?: Prenda[];
+  accesoEmail?: string | null;
 }
 
 export function BailarinProfile({
   bailarin,
   cuadrosMap,
   prendasAsignadas,
+  accesoEmail = null,
 }: BailarinProfileProps) {
   const router = useRouter();
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -214,15 +217,19 @@ export function BailarinProfile({
           </CardContent>
         </Card>
 
-        {/* Tallas */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Tallas</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <TallasSection tallas={bailarin.tallas} />
-          </CardContent>
-        </Card>
+        <div className="space-y-6">
+          {/* Tallas */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Tallas</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <TallasSection tallas={bailarin.tallas} />
+            </CardContent>
+          </Card>
+
+          <AccesoPortalCard bailarinId={bailarin.id} email={accesoEmail} />
+        </div>
       </div>
 
       {/* Prendas asignadas */}

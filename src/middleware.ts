@@ -1,5 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  BAILARIN_HOME,
+  getRoleFromUser,
+  homePathForRole,
+} from "@/shared/lib/auth/roles";
 
 const PUBLIC_ROUTES = ["/login"];
 
@@ -51,14 +56,48 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  if (!user) {
+    return supabaseResponse;
+  }
+
+  const role = getRoleFromUser(user);
+  const { pathname } = request.nextUrl;
+  const isBailarinRoute =
+    pathname === BAILARIN_HOME || pathname.startsWith(`${BAILARIN_HOME}/`);
+
   // Redirect authenticated users away from login page
-  if (user && isPublicRoute) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
-    return NextResponse.redirect(url);
+  if (isPublicRoute) {
+    return redirectTo(request, supabaseResponse, homePathForRole(role));
+  }
+
+  // Bailarines: solo su portal. Staff: nunca el portal del bailarín.
+  if (role === "bailarin" && !isBailarinRoute) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+    }
+    return redirectTo(request, supabaseResponse, BAILARIN_HOME);
+  }
+  if (role !== "bailarin" && isBailarinRoute) {
+    return redirectTo(request, supabaseResponse, "/dashboard");
   }
 
   return supabaseResponse;
+}
+
+/** Redirige conservando las cookies de sesión refrescadas */
+function redirectTo(
+  request: NextRequest,
+  sessionResponse: NextResponse,
+  pathname: string,
+) {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  url.search = "";
+  const response = NextResponse.redirect(url);
+  sessionResponse.cookies
+    .getAll()
+    .forEach((cookie) => response.cookies.set(cookie));
+  return response;
 }
 
 export const config = {

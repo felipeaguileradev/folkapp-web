@@ -15,6 +15,7 @@ export const FEATURES = {
   alertas: process.env.NEXT_PUBLIC_FEATURE_ALERTAS !== "false",
   funciones: process.env.NEXT_PUBLIC_FEATURE_FUNCIONES !== "false",
   reportes: process.env.NEXT_PUBLIC_FEATURE_REPORTES !== "false",
+  propuestas: process.env.NEXT_PUBLIC_FEATURE_PROPUESTAS !== "false",
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

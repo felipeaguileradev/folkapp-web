@@ -15,6 +15,7 @@ import {
   X,
   LogOut,
   LayoutDashboard,
+  ClipboardCheck,
 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -60,6 +61,12 @@ const NAV_ITEMS: {
   },
   { href: "/alertas", label: "Alertas", icon: Bell, feature: "alertas" },
   { href: "/reportes", label: "Reportes", icon: FileText, feature: "reportes" },
+  {
+    href: "/propuestas",
+    label: "Prendas por revisar",
+    icon: ClipboardCheck,
+    feature: "propuestas",
+  },
 ];
 
 const visibleNavItems = NAV_ITEMS.filter((item) => FEATURES[item.feature]);

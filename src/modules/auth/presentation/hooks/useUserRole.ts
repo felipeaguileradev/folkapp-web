@@ -38,6 +38,7 @@ export function useUserRole() {
     role,
     isAdmin: role === "admin",
     isEncargado: role === "encargado",
+    isBailarin: role === "bailarin",
     isLoading,
   };
 }

@@ -56,4 +56,4 @@ export type TipoEvento =
 export type EstadoVerificacion = "pendiente" | "verificado" | "faltante";
 
 /** Rol de usuario en el sistema */
-export type Role = "admin" | "encargado";
+export type Role = "admin" | "encargado" | "bailarin";

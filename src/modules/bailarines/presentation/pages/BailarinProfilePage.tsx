@@ -3,6 +3,7 @@ import { SupabaseBailarinRepository } from "../../infrastructure/repositories/su
 import { SupabaseCuadroRepository } from "@/modules/cuadros/infrastructure/repositories/supabase-cuadro.repository";
 import { BailarinProfile } from "../components/BailarinProfile";
 import { notFound } from "next/navigation";
+import { obtenerAccesoBailarin } from "../../infrastructure/acceso.queries";
 import type { Prenda } from "@/modules/inventario/domain/entities";
 
 interface BailarinProfilePageProps {
@@ -51,12 +52,15 @@ export async function BailarinProfilePage({
     // Si falla la carga de prendas, continuar con array vacío
   }
 
+  const acceso = await obtenerAccesoBailarin(bailarinId).catch(() => null);
+
   return (
     <div className="container mx-auto py-6 space-y-6">
       <BailarinProfile
         bailarin={bailarin}
         cuadrosMap={cuadrosMap}
         prendasAsignadas={prendasAsignadas}
+        accesoEmail={acceso?.email ?? null}
       />
     </div>
   );
