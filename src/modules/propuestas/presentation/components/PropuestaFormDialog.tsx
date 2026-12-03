@@ -23,6 +23,7 @@ import {
 import { toast } from "@/shared/hooks/useToast";
 import type { Categoria, Genero, Propietario } from "@/shared/types";
 import type { Propuesta } from "../../domain/propuesta.entity";
+import type { ObligatoriaPortal } from "../../domain/obligatorias";
 import {
   actualizarPropuestaAction,
   crearPropuestaAction,
@@ -48,6 +49,8 @@ interface PropuestaFormDialogProps {
   propuesta?: Propuesta | null;
   /** Cuadro preseleccionado al anotar una prenda nueva */
   cuadroIdInicial?: string;
+  /** Prendas obligatorias que le faltan (para rellenar el formulario) */
+  faltantes?: ObligatoriaPortal[];
 }
 
 export function PropuestaFormDialog({
@@ -58,6 +61,7 @@ export function PropuestaFormDialog({
   onSaved,
   propuesta = null,
   cuadroIdInicial = "",
+  faltantes = [],
 }: PropuestaFormDialogProps) {
   const isEditing = propuesta !== null;
   const [nombre, setNombre] = useState(propuesta?.nombre ?? "");
@@ -86,6 +90,21 @@ export function PropuestaFormDialog({
     setTalla("");
     setComentarios("");
     setError(null);
+  };
+
+  // Obligatorias que faltan en el cuadro elegido (o en todos si no hay)
+  const faltantesVisibles = isEditing
+    ? []
+    : cuadroId
+      ? faltantes.filter((o) => o.cuadroId === cuadroId)
+      : faltantes;
+  const nombreCuadro = (id: string) =>
+    cuadros.find((c) => c.id === id)?.nombre ?? "Sin cuadro";
+
+  const usarObligatoria = (o: ObligatoriaPortal) => {
+    setNombre(o.nombrePrenda);
+    setCategoria(o.categoria as Categoria);
+    setCuadroId(o.cuadroId);
   };
 
   const guardar = async (seguirAnotando: boolean) => {
@@ -152,6 +171,49 @@ export function PropuestaFormDialog({
           {error && (
             <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {error}
+            </div>
+          )}
+
+          {faltantesVisibles.length > 0 && (
+            <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+              <p className="text-xs font-medium text-amber-800">
+                {faltantesVisibles.length === 1
+                  ? "Te falta 1 prenda obligatoria"
+                  : `Te faltan ${faltantesVisibles.length} prendas obligatorias`}
+                {cuadroId && ` en ${nombreCuadro(cuadroId)}`}
+                <span className="font-normal text-amber-800/80">
+                  {" "}
+                  · toca una para rellenar
+                </span>
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {faltantesVisibles.map((o) => {
+                  const elegida =
+                    o.cuadroId === cuadroId &&
+                    o.categoria === categoria &&
+                    o.nombrePrenda === nombre;
+                  return (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => usarObligatoria(o)}
+                      aria-pressed={elegida}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        elegida
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-amber-300 bg-background text-amber-900 hover:bg-amber-100"
+                      }`}
+                    >
+                      {!cuadroId && (
+                        <span className="opacity-70">
+                          {nombreCuadro(o.cuadroId)} ·
+                        </span>
+                      )}
+                      {o.nombrePrenda}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

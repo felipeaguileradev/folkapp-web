@@ -11,6 +11,10 @@ import {
   type PropuestaRow,
 } from "../../infrastructure/propuesta.mapper";
 import {
+  armarObligatoriasPortal,
+  type VinculosPorPrenda,
+} from "../../domain/obligatorias";
+import {
   MisPrendasContent,
   type PrendaAsignadaResumen,
 } from "../components/MisPrendasContent";
@@ -48,7 +52,10 @@ export async function MisPrendasPage() {
     );
   }
 
-  const [cuadrosRes, prendasRes, propuestasRes] = await Promise.all([
+  const cuadrosActivos = (bailarin.cuadros_activos as string[] | null) ?? [];
+
+  const [cuadrosRes, prendasRes, propuestasRes, plantillaRes, vinculosRes] =
+    await Promise.all([
     supabase.from("cuadros").select("id, nombre").order("nombre"),
     supabase
       .from("prendas")
@@ -62,6 +69,10 @@ export async function MisPrendasPage() {
       .select(PROPUESTA_PORTAL_SELECT)
       .eq("bailarin_id", bailarin.id)
       .order("created_at", { ascending: false }),
+    // Prendas obligatorias de sus cuadros y qué prendas las cubren.
+    // Si fallan (ej. migración sin aplicar) la vista sigue sin ellas.
+    supabase.rpc("vestuario_requerido_portal"),
+    supabase.rpc("vinculos_plantilla_portal"),
   ]);
 
   const prendasAsignadas: PrendaAsignadaResumen[] = (prendasRes.data ?? []).map(
@@ -73,11 +84,54 @@ export async function MisPrendasPage() {
       // Prendas de varios cuadros: bajo el cuadro que baila el bailarín
       cuadroId: cuadroParaAgrupar(
         { cuadroId: p.cuadro_id, cuadrosAdicionales: p.cuadros_adicionales },
-        (bailarin.cuadros_activos as string[] | null) ?? [],
+        cuadrosActivos,
       ),
       talla: p.talla_o_numero,
     }),
   );
+
+  const propuestas = ((propuestasRes.data ?? []) as PropuestaRow[]).map(
+    propuestaToDomain,
+  );
+
+  const vinculos: VinculosPorPrenda = {};
+  for (const v of (vinculosRes.data ?? []) as {
+    prenda_id: string;
+    plantilla_item_id: string;
+  }[]) {
+    (vinculos[v.prenda_id] ??= []).push(v.plantilla_item_id);
+  }
+
+  const obligatorias = armarObligatoriasPortal({
+    cuadrosActivos,
+    items: (
+      (plantillaRes.data ?? []) as {
+        id: string;
+        cuadro_id: string;
+        categoria: string;
+        nombre_prenda: string;
+        orden: number;
+      }[]
+    ).map((r) => ({
+      id: r.id,
+      cuadroId: r.cuadro_id,
+      categoria: r.categoria,
+      nombrePrenda: r.nombre_prenda,
+      orden: r.orden,
+    })),
+    prendas: (prendasRes.data ?? []).map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      codigo: p.codigo_identificador,
+      categoria: p.categoria,
+      cuadroId: p.cuadro_id,
+      cuadrosAdicionales: p.cuadros_adicionales,
+    })),
+    vinculos,
+    anotacionesPendientes: propuestas.filter(
+      (p) => p.tipo === "alta" && p.estadoRevision === "pendiente",
+    ),
+  });
 
   return (
     <MisPrendasContent
@@ -85,9 +139,9 @@ export async function MisPrendasPage() {
       genero={bailarin.genero as GeneroBailarin}
       cuadros={cuadrosRes.data ?? []}
       prendasAsignadas={prendasAsignadas}
-      propuestas={((propuestasRes.data ?? []) as PropuestaRow[]).map(
-        propuestaToDomain,
-      )}
+      propuestas={propuestas}
+      obligatorias={obligatorias}
+      vinculos={vinculos}
     />
   );
 }

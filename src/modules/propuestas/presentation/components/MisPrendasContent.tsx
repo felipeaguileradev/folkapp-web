@@ -3,11 +3,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  Clock,
   LogOut,
   PackageMinus,
   PackageSearch,
   Pencil,
   Plus,
+  Search,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -23,6 +28,10 @@ import { toast } from "@/shared/hooks/useToast";
 import type { Genero } from "@/shared/types";
 import { logoutAction } from "@/modules/auth/presentation/actions";
 import { MOTIVOS_BAJA, type Propuesta } from "../../domain/propuesta.entity";
+import type {
+  ObligatoriaPortal,
+  VinculosPorPrenda,
+} from "../../domain/obligatorias";
 import { eliminarPropuestaAction } from "../../infrastructure/actions/portal.actions";
 import { PropuestaFormDialog } from "./PropuestaFormDialog";
 import { ElegirInventarioDialog } from "./ElegirInventarioDialog";
@@ -44,6 +53,9 @@ interface MisPrendasContentProps {
   cuadros: { id: string; nombre: string }[];
   prendasAsignadas: PrendaAsignadaResumen[];
   propuestas: Propuesta[];
+  /** Prendas obligatorias de los cuadros que baila, con su estado */
+  obligatorias?: ObligatoriaPortal[];
+  vinculos?: VinculosPorPrenda;
 }
 
 const CATEGORIA_ORDER = [
@@ -92,6 +104,8 @@ function agruparPorCuadro(
   prendas: PrendaAsignadaResumen[],
   anotaciones: Propuesta[],
   bajas: Map<string, Propuesta>,
+  /** Cuadros con obligatorias: aparecen aunque no tenga prendas */
+  cuadrosConObligatorias: string[],
 ): GrupoCuadro[] {
   const grupos = new Map<string, GrupoCuadro>();
   const grupo = (cuadroId: string) => {
@@ -109,6 +123,8 @@ function agruparPorCuadro(
     }
     return g;
   };
+
+  cuadrosConObligatorias.forEach(grupo);
 
   for (const prenda of prendas) {
     const g = grupo(prenda.cuadroId);
@@ -146,6 +162,8 @@ export function MisPrendasContent({
   cuadros,
   prendasAsignadas,
   propuestas,
+  obligatorias = [],
+  vinculos = {},
 }: MisPrendasContentProps) {
   const router = useRouter();
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -155,6 +173,8 @@ export function MisPrendasContent({
   const [cuadroInicial, setCuadroInicial] = useState("");
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
   const [isInventarioOpen, setIsInventarioOpen] = useState(false);
+  // Obligatoria faltante con la que se abre el inventario (botón "Buscar")
+  const [obligatoriaInicial, setObligatoriaInicial] = useState("");
   // Prenda para la que se pide la baja ("ya no la tengo")
   const [bajaPrenda, setBajaPrenda] = useState<PrendaAsignadaResumen | null>(
     null,
@@ -187,8 +207,9 @@ export function MisPrendasContent({
     setIsFormOpen(true);
   };
 
-  const abrirInventario = (cuadroId = "") => {
+  const abrirInventario = (cuadroId = "", obligatoriaId = "") => {
     setCuadroInicial(cuadroId);
+    setObligatoriaInicial(obligatoriaId);
     setIsInventarioOpen(true);
   };
 
@@ -216,7 +237,15 @@ export function MisPrendasContent({
     prendasAsignadas,
     anotaciones,
     bajas,
+    Array.from(new Set(obligatorias.map((o) => o.cuadroId))),
   );
+  const obligatoriasPorCuadro = new Map<string, ObligatoriaPortal[]>();
+  for (const o of obligatorias) {
+    const lista = obligatoriasPorCuadro.get(o.cuadroId) ?? [];
+    lista.push(o);
+    obligatoriasPorCuadro.set(o.cuadroId, lista);
+  }
+  const faltantes = obligatorias.filter((o) => o.estado === "falta");
   const totalPendientes = vigentes.filter(
     (p) => p.estadoRevision === "pendiente",
   ).length;
@@ -233,6 +262,19 @@ export function MisPrendasContent({
             {prendasAsignadas.length} en el inventario · {totalPendientes}{" "}
             {totalPendientes === 1 ? "pendiente" : "pendientes"} de revisión
           </p>
+          {obligatorias.length > 0 && (
+            <p
+              className={`mt-1 text-sm font-medium ${
+                faltantes.length > 0 ? "text-amber-700" : "text-emerald-700"
+              }`}
+            >
+              {faltantes.length === 0
+                ? "Tienes todas las prendas obligatorias"
+                : faltantes.length === 1
+                  ? "Te falta 1 prenda obligatoria"
+                  : `Te faltan ${faltantes.length} prendas obligatorias`}
+            </p>
+          )}
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Button
@@ -278,6 +320,15 @@ export function MisPrendasContent({
                   <CardTitle className="text-lg">{g.nombre}</CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {[
+                      (() => {
+                        const lista = obligatoriasPorCuadro.get(g.cuadroId);
+                        const faltan =
+                          lista?.filter((o) => o.estado === "falta").length ??
+                          0;
+                        return faltan > 0
+                          ? `${faltan} ${faltan === 1 ? "obligatoria falta" : "obligatorias faltan"}`
+                          : false;
+                      })(),
                       g.registradas > 0 && `${g.registradas} en inventario`,
                       g.pendientes > 0 &&
                         `${g.pendientes} ${g.pendientes === 1 ? "pendiente" : "pendientes"}`,
@@ -331,10 +382,24 @@ export function MisPrendasContent({
                       />
                     );
 
+                  const lista = obligatoriasPorCuadro.get(g.cuadroId) ?? [];
+
                   return (
                     <>
+                      {lista.length > 0 && (
+                        <ObligatoriasCuadro
+                          obligatorias={lista}
+                          onBuscar={(o) => abrirInventario(o.cuadroId, o.id)}
+                        />
+                      )}
                       {pendientes.length > 0 && (
-                        <section className="space-y-2">
+                        <section
+                          className={
+                            lista.length > 0
+                              ? "space-y-2 border-t pt-4"
+                              : "space-y-2"
+                          }
+                        >
                           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             Pendientes de revisión ({pendientes.length})
                           </h3>
@@ -344,7 +409,7 @@ export function MisPrendasContent({
                       {resto.length > 0 && (
                         <section
                           className={
-                            pendientes.length > 0
+                            pendientes.length > 0 || lista.length > 0
                               ? "space-y-2 border-t pt-4"
                               : "space-y-2"
                           }
@@ -371,6 +436,7 @@ export function MisPrendasContent({
         cuadros={cuadros}
         generoPorDefecto={genero}
         onSaved={() => router.refresh()}
+        faltantes={faltantes}
       />
 
       <SolicitarBajaDialog
@@ -381,11 +447,14 @@ export function MisPrendasContent({
       />
 
       <ElegirInventarioDialog
-        key={`inventario-${cuadroInicial}`}
+        key={`inventario-${cuadroInicial}-${obligatoriaInicial}`}
         open={isInventarioOpen}
         onOpenChange={setIsInventarioOpen}
         cuadros={cuadros}
         cuadroIdInicial={cuadroInicial}
+        obligatoriaIdInicial={obligatoriaInicial}
+        obligatorias={obligatorias}
+        vinculos={vinculos}
         onSaved={() => router.refresh()}
         nombresTomados={[
           ...prendasAsignadas.map((p) => p.nombre),
@@ -401,6 +470,118 @@ export function MisPrendasContent({
         }}
       />
     </div>
+  );
+}
+
+/** Lista de prendas obligatorias de un cuadro con su estado */
+function ObligatoriasCuadro({
+  obligatorias,
+  onBuscar,
+}: {
+  obligatorias: ObligatoriaPortal[];
+  onBuscar: (o: ObligatoriaPortal) => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const cubiertas = obligatorias.filter((o) => o.estado === "tiene").length;
+  const faltan = obligatorias.filter((o) => o.estado === "falta").length;
+  const total = obligatorias.length;
+  const completo = cubiertas === total;
+  const listaId = `obligatorias-${obligatorias[0]?.cuadroId ?? ""}`;
+
+  return (
+    <section className="space-y-2">
+      <button
+        type="button"
+        onClick={() => setAbierto((v) => !v)}
+        aria-expanded={abierto}
+        aria-controls={listaId}
+        className="-mx-1 flex w-[calc(100%+0.5rem)] items-center justify-between gap-3 rounded-md px-1 py-1 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+              abierto ? "" : "-rotate-90"
+            }`}
+          />
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Obligatorias
+          </span>
+          {faltan > 0 && (
+            <span className="truncate text-xs font-medium text-amber-700">
+              · {faltan} {faltan === 1 ? "falta" : "faltan"}
+            </span>
+          )}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {cubiertas}/{total}
+          </span>
+          <div
+            className="h-1.5 w-20 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={cubiertas}
+            aria-label="Prendas obligatorias que tienes"
+          >
+            <div
+              className={`h-full ${completo ? "bg-emerald-600" : "bg-primary"}`}
+              style={{ width: `${(cubiertas / total) * 100}%` }}
+            />
+          </div>
+        </span>
+      </button>
+      {abierto && (
+        <ul id={listaId} className="divide-y rounded-lg border">
+          {obligatorias.map((o) => (
+            <li key={o.id} className="flex items-center gap-3 px-3 py-2">
+              {o.estado === "tiene" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              ) : o.estado === "revision" ? (
+                <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
+              ) : (
+                <Circle className="h-4 w-4 shrink-0 text-amber-600" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{o.nombrePrenda}</p>
+                <p
+                  className={`text-xs ${
+                    o.estado === "falta"
+                      ? "text-amber-700"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {o.estado === "falta" ? "Falta · " : ""}
+                  {o.categoria}
+                  {o.estado === "tiene" && o.detalle && (
+                    <>
+                      {" · "}
+                      <span className="font-mono">{o.detalle}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+              {o.estado === "revision" ? (
+                <Badge variant="secondary" className="shrink-0">
+                  En revisión
+                </Badge>
+              ) : o.estado === "falta" ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => onBuscar(o)}
+                  aria-label={`Buscar ${o.nombrePrenda} en el inventario`}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  Buscar
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

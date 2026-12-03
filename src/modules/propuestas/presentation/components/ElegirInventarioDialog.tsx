@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, Search, X } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Badge } from "@/shared/components/ui/badge";
@@ -28,6 +28,11 @@ import {
   obtenerCatalogoAction,
   type CatalogoPrenda,
 } from "../../infrastructure/actions/portal.actions";
+import {
+  prendaCubreObligatoria,
+  type ObligatoriaPortal,
+  type VinculosPorPrenda,
+} from "../../domain/obligatorias";
 
 const TODOS = "todos";
 const MAX_VISIBLES = 150;
@@ -50,6 +55,11 @@ interface ElegirInventarioDialogProps {
   onAnotarNueva: (cuadroId: string) => void;
   /** Nombres de prendas que ya tiene o anotó: sus iguales se ocultan */
   nombresTomados?: string[];
+  /** Prendas obligatorias de sus cuadros, con su estado */
+  obligatorias?: ObligatoriaPortal[];
+  vinculos?: VinculosPorPrenda;
+  /** Abrir filtrado por las prendas que cubren esta obligatoria */
+  obligatoriaIdInicial?: string;
 }
 
 function normalizar(texto: string): string {
@@ -69,6 +79,9 @@ export function ElegirInventarioDialog({
   onSaved,
   onAnotarNueva,
   nombresTomados = [],
+  obligatorias = [],
+  vinculos = {},
+  obligatoriaIdInicial = "",
 }: ElegirInventarioDialogProps) {
   const [catalogo, setCatalogo] = useState<CatalogoPrenda[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +91,61 @@ export function ElegirInventarioDialog({
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mostrarRepetidas, setMostrarRepetidas] = useState(false);
+  const [obligatoriaId, setObligatoriaId] = useState(obligatoriaIdInicial);
+
+  const faltantes = useMemo(
+    () => obligatorias.filter((o) => o.estado === "falta"),
+    [obligatorias],
+  );
+  const obligatoriaActiva =
+    faltantes.find((o) => o.id === obligatoriaId) ?? null;
+
+  // IDs de obligatorias por cuadro (para la regla de cobertura)
+  const itemsPorCuadro = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const o of obligatorias) {
+      const set = map.get(o.cuadroId) ?? new Set<string>();
+      set.add(o.id);
+      map.set(o.cuadroId, set);
+    }
+    return map;
+  }, [obligatorias]);
+
+  const cubre = useCallback(
+    (p: CatalogoPrenda, o: ObligatoriaPortal) =>
+      prendaCubreObligatoria(
+        p,
+        o,
+        vinculos,
+        itemsPorCuadro.get(o.cuadroId) ?? new Set(),
+      ),
+    [vinculos, itemsPorCuadro],
+  );
+
+  /** ¿La prenda cubre alguna obligatoria que le falta? */
+  const cubreFaltante = useCallback(
+    (p: CatalogoPrenda) =>
+      !p.esMia && !p.yaAnotada && faltantes.some((o) => cubre(p, o)),
+    [faltantes, cubre],
+  );
+
+  // Faltantes del cuadro elegido (o de todos)
+  const faltantesVisibles =
+    cuadroId === TODOS
+      ? faltantes
+      : faltantes.filter((o) => o.cuadroId === cuadroId);
+  const nombreCuadro = (id: string) =>
+    cuadros.find((c) => c.id === id)?.nombre ?? "Sin cuadro";
+
+  const elegirObligatoria = (o: ObligatoriaPortal) => {
+    if (obligatoriaId === o.id) {
+      setObligatoriaId("");
+      return;
+    }
+    setObligatoriaId(o.id);
+    setCuadroId(o.cuadroId);
+    setCategoria(TODOS);
+  };
 
   // Cargar el inventario cada vez que se abre (puede haber cambiado)
   useEffect(() => {
@@ -87,6 +155,7 @@ export function ElegirInventarioDialog({
     setError(null);
     setSeleccion(new Set());
     setMostrarRepetidas(false);
+    setObligatoriaId(obligatoriaIdInicial);
     obtenerCatalogoAction().then((result) => {
       if (cancelled) return;
       if (result.success) setCatalogo(result.data);
@@ -95,7 +164,7 @@ export function ElegirInventarioDialog({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, obligatoriaIdInicial]);
 
   // Repetidas: mismo nombre que una que ya es suya, ya anotó o ya marcó en
   // este diálogo. Se ocultan por defecto, salvo al buscar.
@@ -115,12 +184,17 @@ export function ElegirInventarioDialog({
 
   const q = normalizar(busqueda.trim());
 
-  // Filtradas por cuadro, categoría y búsqueda (incluye repetidas)
+  // Filtradas por obligatoria (o cuadro y categoría) y búsqueda
+  // (incluye repetidas)
   const coincidentes = useMemo(() => {
     if (!catalogo) return [];
-    return catalogo.filter((p) => {
-      if (cuadroId !== TODOS && !prendaUsaCuadro(p, cuadroId)) return false;
-      if (categoria !== TODOS && p.categoria !== categoria) return false;
+    const filtradasBase = catalogo.filter((p) => {
+      if (obligatoriaActiva) {
+        if (!cubre(p, obligatoriaActiva)) return false;
+      } else {
+        if (cuadroId !== TODOS && !prendaUsaCuadro(p, cuadroId)) return false;
+        if (categoria !== TODOS && p.categoria !== categoria) return false;
+      }
       if (!q) return true;
       return normalizar(
         [p.nombre, p.codigo, p.identificadorFisico, p.color, p.talla]
@@ -128,19 +202,27 @@ export function ElegirInventarioDialog({
           .join(" "),
       ).includes(q);
     });
-  }, [catalogo, q, cuadroId, categoria]);
+    // Las que cubren una obligatoria que le falta, primero
+    return filtradasBase
+      .map((p) => ({ p, prioridad: cubreFaltante(p) ? 0 : 1 }))
+      .sort((a, b) => a.prioridad - b.prioridad)
+      .map(({ p }) => p);
+  }, [catalogo, q, cuadroId, categoria, obligatoriaActiva, cubre, cubreFaltante]);
+
+  // Al buscar o filtrar por una obligatoria se muestran también las repetidas
+  const verTodas = !!q || !!obligatoriaActiva;
 
   const cantidadRepetidas = useMemo(
-    () => (q ? 0 : coincidentes.filter(esRepetida).length),
-    [coincidentes, esRepetida, q],
+    () => (verTodas ? 0 : coincidentes.filter(esRepetida).length),
+    [coincidentes, esRepetida, verTodas],
   );
 
   const filtradas = useMemo(
     () =>
-      q || mostrarRepetidas
+      verTodas || mostrarRepetidas
         ? coincidentes
         : coincidentes.filter((p) => !esRepetida(p)),
-    [coincidentes, esRepetida, mostrarRepetidas, q],
+    [coincidentes, esRepetida, mostrarRepetidas, verTodas],
   );
 
   const visibles = filtradas.slice(0, MAX_VISIBLES);
@@ -206,7 +288,13 @@ export function ElegirInventarioDialog({
             />
           </div>
           <div className="grid grid-cols-2 gap-2 sm:contents">
-            <Select value={cuadroId} onValueChange={setCuadroId}>
+            <Select
+              value={cuadroId}
+              onValueChange={(v) => {
+                setCuadroId(v);
+                setObligatoriaId("");
+              }}
+            >
               <SelectTrigger className="sm:w-36" aria-label="Cuadro">
                 <SelectValue />
               </SelectTrigger>
@@ -219,7 +307,13 @@ export function ElegirInventarioDialog({
                 ))}
               </SelectContent>
             </Select>
-            <Select value={categoria} onValueChange={setCategoria}>
+            <Select
+              value={categoria}
+              onValueChange={(v) => {
+                setCategoria(v);
+                setObligatoriaId("");
+              }}
+            >
               <SelectTrigger className="sm:w-40" aria-label="Categoría">
                 <SelectValue />
               </SelectTrigger>
@@ -235,6 +329,47 @@ export function ElegirInventarioDialog({
           </div>
         </div>
 
+        {faltantesVisibles.length > 0 && (
+          <div className="-mt-1 space-y-1.5">
+            <p className="text-xs font-medium text-amber-700">
+              {faltantesVisibles.length === 1
+                ? "Te falta 1 prenda obligatoria"
+                : `Te faltan ${faltantesVisibles.length} prendas obligatorias`}
+              {cuadroId !== TODOS && ` en ${nombreCuadro(cuadroId)}`}
+              <span className="font-normal text-muted-foreground">
+                {" "}
+                · toca una para ver las que sirven
+              </span>
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {faltantesVisibles.map((o) => {
+                const activa = o.id === obligatoriaId;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => elegirObligatoria(o)}
+                    aria-pressed={activa}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      activa
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                    }`}
+                  >
+                    {cuadroId === TODOS && (
+                      <span className="opacity-70">
+                        {nombreCuadro(o.cuadroId)} ·
+                      </span>
+                    )}
+                    {o.nombrePrenda}
+                    {activa && <X className="h-3 w-3" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="min-h-[200px] flex-1 overflow-y-auto rounded-lg border">
           {error ? (
             <p className="p-6 text-center text-sm text-destructive">{error}</p>
@@ -245,9 +380,11 @@ export function ElegirInventarioDialog({
             </div>
           ) : visibles.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">
-              {cantidadRepetidas > 0 && !mostrarRepetidas
-                ? "Solo quedan prendas iguales a las que ya tienes."
-                : "No hay prendas que coincidan."}
+              {obligatoriaActiva
+                ? `No hay prendas en el inventario para “${obligatoriaActiva.nombrePrenda}”. Si la tienes, anótala como nueva.`
+                : cantidadRepetidas > 0 && !mostrarRepetidas
+                  ? "Solo quedan prendas iguales a las que ya tienes."
+                  : "No hay prendas que coincidan."}
             </p>
           ) : (
             <ul className="divide-y">
@@ -284,6 +421,11 @@ export function ElegirInventarioDialog({
                             ` · ${p.identificadorFisico}`}
                         </p>
                       </div>
+                      {cubreFaltante(p) && (
+                        <Badge className="shrink-0 border-transparent bg-amber-100 text-amber-900 hover:bg-amber-100">
+                          Obligatoria
+                        </Badge>
+                      )}
                       {esRepetida(p) && (
                         <Badge
                           variant="outline"
