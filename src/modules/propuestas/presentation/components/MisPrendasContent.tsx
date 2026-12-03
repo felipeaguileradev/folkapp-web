@@ -2,7 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, PackageSearch, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  LogOut,
+  PackageMinus,
+  PackageSearch,
+  Pencil,
+  Plus,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import {
@@ -14,10 +22,11 @@ import {
 import { toast } from "@/shared/hooks/useToast";
 import type { Genero } from "@/shared/types";
 import { logoutAction } from "@/modules/auth/presentation/actions";
-import type { Propuesta } from "../../domain/propuesta.entity";
+import { MOTIVOS_BAJA, type Propuesta } from "../../domain/propuesta.entity";
 import { eliminarPropuestaAction } from "../../infrastructure/actions/portal.actions";
 import { PropuestaFormDialog } from "./PropuestaFormDialog";
 import { ElegirInventarioDialog } from "./ElegirInventarioDialog";
+import { SolicitarBajaDialog } from "./SolicitarBajaDialog";
 
 export interface PrendaAsignadaResumen {
   id: string;
@@ -52,6 +61,8 @@ type Item =
       categoria: string;
       nombre: string;
       prenda: PrendaAsignadaResumen;
+      /** Última solicitud de baja (pendiente o rechazada), si la hay */
+      baja?: Propuesta;
     }
   | {
       tipo: "anotacion";
@@ -79,6 +90,7 @@ function agruparPorCuadro(
   cuadros: { id: string; nombre: string }[],
   prendas: PrendaAsignadaResumen[],
   anotaciones: Propuesta[],
+  bajas: Map<string, Propuesta>,
 ): GrupoCuadro[] {
   const grupos = new Map<string, GrupoCuadro>();
   const grupo = (cuadroId: string) => {
@@ -99,13 +111,16 @@ function agruparPorCuadro(
 
   for (const prenda of prendas) {
     const g = grupo(prenda.cuadroId);
+    const baja = bajas.get(prenda.id);
     g.items.push({
       tipo: "inventario",
       categoria: prenda.categoria,
       nombre: prenda.nombre,
       prenda,
+      baja,
     });
     g.registradas++;
+    if (baja?.estadoRevision === "pendiente") g.pendientes++;
   }
   for (const propuesta of anotaciones) {
     const g = grupo(propuesta.cuadroId);
@@ -139,6 +154,10 @@ export function MisPrendasContent({
   const [cuadroInicial, setCuadroInicial] = useState("");
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
   const [isInventarioOpen, setIsInventarioOpen] = useState(false);
+  // Prenda para la que se pide la baja ("ya no la tengo")
+  const [bajaPrenda, setBajaPrenda] = useState<PrendaAsignadaResumen | null>(
+    null,
+  );
 
   const handleLogout = async () => {
     await logoutAction();
@@ -177,10 +196,27 @@ export function MisPrendasContent({
     setIsFormOpen(true);
   };
 
-  // Las aprobadas ya aparecen como prendas del inventario
-  const anotaciones = propuestas.filter((p) => p.estadoRevision !== "aprobada");
-  const grupos = agruparPorCuadro(cuadros, prendasAsignadas, anotaciones);
-  const totalPendientes = anotaciones.filter(
+  // Las aprobadas ya se reflejan en el inventario (aparecen o desaparecen)
+  const vigentes = propuestas.filter((p) => p.estadoRevision !== "aprobada");
+  const anotaciones = vigentes.filter((p) => p.tipo === "alta");
+  // Última solicitud de baja por prenda (vienen ordenadas de más nueva a más antigua)
+  const bajas = new Map<string, Propuesta>();
+  for (const p of vigentes) {
+    if (
+      p.tipo === "baja" &&
+      p.prendaExistenteId &&
+      !bajas.has(p.prendaExistenteId)
+    ) {
+      bajas.set(p.prendaExistenteId, p);
+    }
+  }
+  const grupos = agruparPorCuadro(
+    cuadros,
+    prendasAsignadas,
+    anotaciones,
+    bajas,
+  );
+  const totalPendientes = vigentes.filter(
     (p) => p.estadoRevision === "pendiente",
   ).length;
 
@@ -265,34 +301,25 @@ export function MisPrendasContent({
               <CardContent className="space-y-4">
                 {(() => {
                   const esPendiente = (item: Item) =>
-                    item.tipo === "anotacion" &&
-                    item.propuesta.estadoRevision === "pendiente";
+                    item.tipo === "anotacion"
+                      ? item.propuesta.estadoRevision === "pendiente"
+                      : item.baja?.estadoRevision === "pendiente";
                   const pendientes = g.items.filter(esPendiente);
                   const resto = g.items.filter((item) => !esPendiente(item));
                   const renderItem = (item: Item) =>
                     item.tipo === "inventario" ? (
-                      <div
+                      <InventarioItem
                         key={`i-${item.prenda.id}`}
-                        className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium">
-                            {item.prenda.nombre}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {item.prenda.categoria}
-                            {item.prenda.talla &&
-                              ` · Talla ${item.prenda.talla}`}
-                            {" · "}
-                            <span className="font-mono">
-                              {item.prenda.codigo}
-                            </span>
-                          </p>
-                        </div>
-                        <Badge variant="outline" className="shrink-0">
-                          En inventario
-                        </Badge>
-                      </div>
+                        prenda={item.prenda}
+                        baja={item.baja}
+                        cancelando={
+                          !!item.baja && eliminandoId === item.baja.id
+                        }
+                        onSolicitarBaja={() => setBajaPrenda(item.prenda)}
+                        onCancelarBaja={() =>
+                          item.baja && handleEliminar(item.baja.id)
+                        }
+                      />
                     ) : (
                       <AnotacionItem
                         key={`a-${item.propuesta.id}`}
@@ -345,6 +372,13 @@ export function MisPrendasContent({
         onSaved={() => router.refresh()}
       />
 
+      <SolicitarBajaDialog
+        key={bajaPrenda?.id ?? "sin-baja"}
+        prenda={bajaPrenda}
+        onOpenChange={(open) => !open && setBajaPrenda(null)}
+        onSaved={() => router.refresh()}
+      />
+
       <ElegirInventarioDialog
         key={`inventario-${cuadroInicial}`}
         open={isInventarioOpen}
@@ -357,6 +391,82 @@ export function MisPrendasContent({
           abrirNueva(cuadroId);
         }}
       />
+    </div>
+  );
+}
+
+function InventarioItem({
+  prenda,
+  baja,
+  cancelando,
+  onSolicitarBaja,
+  onCancelarBaja,
+}: {
+  prenda: PrendaAsignadaResumen;
+  baja?: Propuesta;
+  cancelando: boolean;
+  onSolicitarBaja: () => void;
+  onCancelarBaja: () => void;
+}) {
+  const bajaPendiente = baja?.estadoRevision === "pendiente";
+  const bajaRechazada = baja?.estadoRevision === "rechazada";
+
+  return (
+    <div
+      className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 ${
+        bajaPendiente ? "border-dashed bg-muted/40" : ""
+      }`}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{prenda.nombre}</p>
+        <p className="text-xs text-muted-foreground">
+          {prenda.categoria}
+          {prenda.talla && ` · Talla ${prenda.talla}`}
+          {" · "}
+          <span className="font-mono">{prenda.codigo}</span>
+        </p>
+        {bajaPendiente && baja?.motivoBaja && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Pediste la baja: {MOTIVOS_BAJA[baja.motivoBaja].toLowerCase()}
+          </p>
+        )}
+        {bajaRechazada && (
+          <p className="mt-1 text-xs text-destructive">
+            Baja rechazada
+            {baja?.motivoRechazo ? `: ${baja.motivoRechazo}` : ""}
+          </p>
+        )}
+        {!bajaPendiente && (
+          <button
+            type="button"
+            onClick={onSolicitarBaja}
+            className="mt-1.5 inline-flex items-center gap-1 rounded text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <PackageMinus className="h-3.5 w-3.5" />
+            Ya no la tengo
+          </button>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {bajaPendiente ? (
+          <>
+            <Badge variant="secondary">Baja pendiente</Badge>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9"
+              onClick={onCancelarBaja}
+              disabled={cancelando}
+              aria-label={`Cancelar la baja de ${prenda.nombre}`}
+              title="Cancelar solicitud"
+            >
+              <Undo2 className="h-4 w-4" />
+            </Button>
+          </>
+        ) : (
+          <Badge variant="outline">En inventario</Badge>
+        )}
+      </div>
     </div>
   );
 }

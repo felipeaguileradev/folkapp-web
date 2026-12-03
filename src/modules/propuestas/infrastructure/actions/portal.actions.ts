@@ -117,6 +117,7 @@ export async function actualizarPropuestaAction(
     .in("estado_revision", ["pendiente", "rechazada"])
     // Las elegidas del inventario no se editan (sus datos son los de la prenda)
     .is("prenda_existente_id", null)
+    .eq("tipo", "alta")
     .select("id");
 
   if (error || !data?.length) {
@@ -198,6 +199,7 @@ async function idsAnotadosPendientes(bailarinId: string): Promise<Set<string>> {
     .select("prenda_existente_id")
     .eq("bailarin_id", bailarinId)
     .eq("estado_revision", "pendiente")
+    .eq("tipo", "alta")
     .not("prenda_existente_id", "is", null);
   return new Set((data ?? []).map((r) => r.prenda_existente_id as string));
 }
@@ -311,4 +313,73 @@ export async function elegirPrendasInventarioAction(
       omitidas: ids.length - elegibles.length,
     },
   };
+}
+
+const MOTIVOS_BAJA_VALIDOS = ["devuelta", "traspasada", "perdida", "otro"];
+
+/**
+ * El bailarín avisa que ya no tiene una prenda asignada. Queda pendiente;
+ * al aprobarla el admin, la prenda se desasigna.
+ */
+export async function solicitarBajaAction(input: {
+  prendaId: string;
+  motivo: string;
+  comentario?: string;
+}): Promise<Result<void, string>> {
+  const comentario = (input.comentario ?? "").trim().slice(0, 500) || null;
+  if (!UUID_RE.test(input.prendaId)) {
+    return { success: false, error: "Prenda inválida" };
+  }
+  if (!MOTIVOS_BAJA_VALIDOS.includes(input.motivo)) {
+    return { success: false, error: "Elige un motivo" };
+  }
+  if (input.motivo === "otro" && !comentario) {
+    return { success: false, error: "Cuéntanos qué pasó con la prenda" };
+  }
+
+  const bailarinId = await getBailarinIdActual();
+  if (!bailarinId) return { success: false, error: "No autorizado" };
+
+  const supabase = createClient();
+  const { data: prenda } = await supabase
+    .from("prendas")
+    .select(
+      "id, nombre, cuadro_id, genero, categoria, propietario, color, talla_o_numero",
+    )
+    .eq("id", input.prendaId)
+    .eq("bailarin_actual", bailarinId)
+    .maybeSingle();
+
+  if (!prenda) {
+    return { success: false, error: "Esta prenda no está asignada a ti" };
+  }
+
+  const { error } = await supabase.from("prendas_propuestas").insert({
+    bailarin_id: bailarinId,
+    tipo: "baja",
+    motivo_baja: input.motivo,
+    prenda_existente_id: prenda.id,
+    nombre: prenda.nombre,
+    cuadro_id: prenda.cuadro_id,
+    genero: prenda.genero,
+    categoria: prenda.categoria,
+    propietario: prenda.propietario,
+    color: prenda.color,
+    talla_o_numero: prenda.talla_o_numero,
+    comentarios: comentario,
+  });
+
+  if (error) {
+    return {
+      success: false,
+      // 23505 = índice único: ya hay una solicitud pendiente para esta prenda
+      error:
+        error.code === "23505"
+          ? "Ya pediste la baja de esta prenda"
+          : "No se pudo enviar la solicitud",
+    };
+  }
+
+  revalidatePath(BAILARIN_HOME);
+  return { success: true, data: undefined };
 }

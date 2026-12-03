@@ -1,8 +1,10 @@
 import type { Categoria, Genero, Propietario } from "@/shared/types";
 import type {
   EstadoRevision,
+  MotivoBaja,
   Propuesta,
   PropuestaConDetalle,
+  TipoPropuesta,
 } from "../domain/propuesta.entity";
 
 interface PrendaExistenteRow {
@@ -16,6 +18,8 @@ interface PrendaExistenteRow {
 export interface PropuestaRow {
   id: string;
   bailarin_id: string;
+  tipo?: TipoPropuesta;
+  motivo_baja?: MotivoBaja | null;
   nombre: string;
   cuadro_id: string;
   genero: Genero;
@@ -51,6 +55,8 @@ export function propuestaToDomain(row: PropuestaRow): Propuesta {
   return {
     id: row.id,
     bailarinId: row.bailarin_id,
+    tipo: row.tipo ?? "alta",
+    motivoBaja: row.motivo_baja ?? null,
     nombre: row.nombre,
     cuadroId: row.cuadro_id,
     genero: row.genero,

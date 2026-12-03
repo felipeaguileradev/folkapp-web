@@ -9,6 +9,7 @@ import { BAILARIN_HOME } from "@/shared/lib/auth/roles";
 import type { Result } from "@/shared/types";
 import { crearPrenda } from "@/modules/inventario/application/use-cases";
 import { SupabasePrendaRepository } from "@/modules/inventario/infrastructure/repositories";
+import { desasignarPrendaAction } from "@/modules/movimientos/infrastructure/actions";
 import {
   PROPUESTA_DETALLE_SELECT,
   propuestaDetalleToDomain,
@@ -120,6 +121,52 @@ async function asignarPrendaExistente(
 }
 
 /**
+ * Baja: el bailarín ya no tiene la prenda. Se desasigna igual que desde la
+ * ficha del bailarín (cierra el movimiento si lo hay). Si se perdió, queda
+ * "Faltante" en vez de "Disponible".
+ */
+async function aplicarBaja(
+  supabase: SupabaseServer,
+  propuesta: PropuestaConDetalle,
+): Promise<Result<string, string>> {
+  const prendaId = propuesta.prendaExistenteId as string;
+  const { data: prenda, error } = await supabase
+    .from("prendas")
+    .select("id, bailarin_actual")
+    .eq("id", prendaId)
+    .maybeSingle();
+
+  if (error || !prenda) {
+    return { success: false, error: "La prenda ya no existe en el inventario" };
+  }
+
+  // Si ya no la tiene asignada (p.ej. alguien la desasignó antes), solo se aprueba
+  if (prenda.bailarin_actual === propuesta.bailarinId) {
+    const result = await desasignarPrendaAction({
+      prendaId,
+      bailarinId: propuesta.bailarinId,
+    });
+    if (!result.success) return { success: false, error: result.error };
+  }
+
+  if (propuesta.motivoBaja === "perdida") {
+    const { error: estadoError } = await supabase
+      .from("prendas")
+      .update({ estado: "Faltante" })
+      .eq("id", prendaId)
+      .is("bailarin_actual", null);
+    if (estadoError) {
+      return {
+        success: false,
+        error: "Se desasignó, pero no se pudo marcar como Faltante",
+      };
+    }
+  }
+
+  return { success: true, data: prendaId };
+}
+
+/**
  * Aprueba una propuesta. Si es una prenda nueva, la crea en el inventario;
  * si es una prenda existente, se la asigna al bailarín.
  */
@@ -156,9 +203,12 @@ export async function aprobarPropuestaAction(
 
   const propuesta = propuestaDetalleToDomain(claimed as PropuestaDetalleRow);
 
-  const result = propuesta.prendaExistenteId
-    ? await asignarPrendaExistente(supabase, propuesta, admin.user.id)
-    : await crearPrendaNueva(supabase, propuesta);
+  const result =
+    propuesta.tipo === "baja"
+      ? await aplicarBaja(supabase, propuesta)
+      : propuesta.prendaExistenteId
+        ? await asignarPrendaExistente(supabase, propuesta, admin.user.id)
+        : await crearPrendaNueva(supabase, propuesta);
 
   if (!result.success) {
     // Devolver a pendiente para poder reintentar

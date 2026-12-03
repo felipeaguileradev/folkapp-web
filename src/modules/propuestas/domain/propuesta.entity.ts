@@ -2,6 +2,18 @@ import type { Categoria, Genero, Propietario } from "@/shared/types";
 
 export type EstadoRevision = "pendiente" | "aprobada" | "rechazada";
 
+/** alta: anotar una prenda que tengo · baja: ya no tengo esta prenda */
+export type TipoPropuesta = "alta" | "baja";
+
+export type MotivoBaja = "devuelta" | "traspasada" | "perdida" | "otro";
+
+export const MOTIVOS_BAJA: Record<MotivoBaja, string> = {
+  devuelta: "La devolví al ballet",
+  traspasada: "La tiene otro bailarín",
+  perdida: "Se perdió / no la encuentro",
+  otro: "Otro motivo",
+};
+
 /** Datos de la prenda del inventario que el bailarín eligió */
 export interface PrendaExistenteResumen {
   codigo: string;
@@ -15,6 +27,8 @@ export interface PrendaExistenteResumen {
 export interface Propuesta {
   id: string;
   bailarinId: string;
+  tipo: TipoPropuesta;
+  motivoBaja: MotivoBaja | null;
   nombre: string;
   cuadroId: string;
   genero: Genero;

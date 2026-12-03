@@ -19,7 +19,10 @@ import {
 } from "@/shared/components/ui/dialog";
 import { toast } from "@/shared/hooks/useToast";
 import { useUserRole } from "@/modules/auth/presentation/hooks";
-import type { PropuestaConDetalle } from "../../domain/propuesta.entity";
+import {
+  MOTIVOS_BAJA,
+  type PropuestaConDetalle,
+} from "../../domain/propuesta.entity";
 import {
   aprobarPropuestaAction,
   rechazarPropuestaAction,
@@ -72,9 +75,11 @@ export function RevisionPropuestasContent({
     setProcesandoId(null);
     notificar(
       result,
-      p.prendaExistenteId
-        ? `"${p.nombre}" asignada a ${p.bailarinNombre}`
-        : `"${p.nombre}" agregada al inventario`,
+      p.tipo === "baja"
+        ? `"${p.nombre}" quitada a ${p.bailarinNombre}`
+        : p.prendaExistenteId
+          ? `"${p.nombre}" asignada a ${p.bailarinNombre}`
+          : `"${p.nombre}" agregada al inventario`,
     );
   };
 
@@ -165,7 +170,13 @@ export function RevisionPropuestasContent({
                           <p className="font-medium">{p.nombre}</p>
                           <Badge variant="outline">{p.cuadroNombre}</Badge>
                           <Badge variant="secondary">{p.categoria}</Badge>
-                          {p.prendaExistenteId ? (
+                          {p.tipo === "baja" ? (
+                            <Badge variant="destructive">
+                              Baja: ya no la tiene
+                              {p.prendaExistente &&
+                                ` · ${p.prendaExistente.codigo}`}
+                            </Badge>
+                          ) : p.prendaExistenteId ? (
                             <Badge>
                               Del inventario
                               {p.prendaExistente &&
@@ -214,9 +225,11 @@ export function RevisionPropuestasContent({
                             <Check className="h-4 w-4 mr-1" />
                             {procesandoId === p.id
                               ? "Aprobando..."
-                              : p.prendaExistenteId
-                                ? "Asignar"
-                                : "Aprobar"}
+                              : p.tipo === "baja"
+                                ? "Aprobar baja"
+                                : p.prendaExistenteId
+                                  ? "Asignar"
+                                  : "Aprobar"}
                           </Button>
                         </div>
                       )}
@@ -297,6 +310,7 @@ function HistorialRevisadas({
               ) : (
                 <Badge variant="destructive">Rechazada</Badge>
               )}
+              {p.tipo === "baja" && <Badge variant="outline">Baja</Badge>}
               <Badge variant="outline">{p.cuadroNombre}</Badge>
               <Badge variant="secondary">{p.categoria}</Badge>
             </div>
@@ -337,6 +351,27 @@ function AvisoPrendaExistente({
 }) {
   if (!p.prendaExistenteId) return null;
   const prenda = p.prendaExistente;
+
+  if (p.tipo === "baja") {
+    const motivo = p.motivoBaja ? MOTIVOS_BAJA[p.motivoBaja] : "Sin motivo";
+    if (!prenda) {
+      return (
+        <p className="text-xs text-destructive">
+          {motivo}. La prenda ya no existe en el inventario.
+        </p>
+      );
+    }
+    return (
+      <p className="text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{motivo}.</span>{" "}
+        {prenda.bailarinActualId !== p.bailarinId
+          ? "Ya no está asignada a este bailarín: solo se marcará como aprobada."
+          : p.motivoBaja === "perdida"
+            ? "Al aprobar se desasigna y queda como Faltante."
+            : "Al aprobar se desasigna y queda Disponible."}
+      </p>
+    );
+  }
 
   if (!prenda) {
     return (
