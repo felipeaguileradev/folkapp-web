@@ -22,7 +22,11 @@ import {
 } from "@/shared/components/ui/select";
 import { toast } from "@/shared/hooks/useToast";
 import type { Categoria, Genero, Propietario } from "@/shared/types";
-import { crearPropuestaAction } from "../../infrastructure/actions/portal.actions";
+import type { Propuesta } from "../../domain/propuesta.entity";
+import {
+  actualizarPropuestaAction,
+  crearPropuestaAction,
+} from "../../infrastructure/actions/portal.actions";
 
 const CATEGORIAS: Categoria[] = [
   "Tocado",
@@ -40,6 +44,8 @@ interface PropuestaFormDialogProps {
   cuadros: { id: string; nombre: string }[];
   generoPorDefecto: Genero;
   onSaved: () => void;
+  /** Si viene, el formulario edita esta anotación en vez de crear una nueva */
+  propuesta?: Propuesta | null;
 }
 
 export function PropuestaFormDialog({
@@ -48,15 +54,23 @@ export function PropuestaFormDialog({
   cuadros,
   generoPorDefecto,
   onSaved,
+  propuesta = null,
 }: PropuestaFormDialogProps) {
-  const [nombre, setNombre] = useState("");
-  const [cuadroId, setCuadroId] = useState("");
-  const [categoria, setCategoria] = useState<Categoria | "">("");
-  const [genero, setGenero] = useState<Genero>(generoPorDefecto);
-  const [propietario, setPropietario] = useState<Propietario>("Personal");
-  const [color, setColor] = useState("");
-  const [talla, setTalla] = useState("");
-  const [comentarios, setComentarios] = useState("");
+  const isEditing = propuesta !== null;
+  const [nombre, setNombre] = useState(propuesta?.nombre ?? "");
+  const [cuadroId, setCuadroId] = useState(propuesta?.cuadroId ?? "");
+  const [categoria, setCategoria] = useState<Categoria | "">(
+    propuesta?.categoria ?? "",
+  );
+  const [genero, setGenero] = useState<Genero>(
+    propuesta?.genero ?? generoPorDefecto,
+  );
+  const [propietario, setPropietario] = useState<Propietario>(
+    propuesta?.propietario ?? "Personal",
+  );
+  const [color, setColor] = useState(propuesta?.color ?? "");
+  const [talla, setTalla] = useState(propuesta?.tallaONumero ?? "");
+  const [comentarios, setComentarios] = useState(propuesta?.comentarios ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -77,7 +91,7 @@ export function PropuestaFormDialog({
     }
 
     setIsSubmitting(true);
-    const result = await crearPropuestaAction({
+    const datos = {
       nombre,
       cuadroId,
       categoria,
@@ -86,7 +100,10 @@ export function PropuestaFormDialog({
       color,
       tallaONumero: talla,
       comentarios,
-    });
+    };
+    const result = propuesta
+      ? await actualizarPropuestaAction(propuesta.id, datos)
+      : await crearPropuestaAction(datos);
     setIsSubmitting(false);
 
     if (!result.success) {
@@ -94,19 +111,29 @@ export function PropuestaFormDialog({
       return;
     }
 
-    toast({ title: "Prenda anotada", description: nombre.trim() });
-    limpiarDetalle();
+    toast({
+      title: isEditing ? "Cambios guardados" : "Prenda anotada",
+      description: nombre.trim(),
+    });
     onSaved();
-    if (!seguirAnotando) onOpenChange(false);
+    if (isEditing || !seguirAnotando) {
+      onOpenChange(false);
+    } else {
+      limpiarDetalle();
+    }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Anotar prenda</DialogTitle>
+          <DialogTitle>
+            {isEditing ? "Editar prenda" : "Anotar prenda"}
+          </DialogTitle>
           <DialogDescription>
-            Quedará pendiente hasta que la revise el equipo de vestuario.
+            {propuesta?.estadoRevision === "rechazada"
+              ? "Corrige los datos y se enviará de nuevo a revisión."
+              : "Quedará pendiente hasta que la revise el equipo de vestuario."}
           </DialogDescription>
         </DialogHeader>
 
@@ -241,14 +268,16 @@ export function PropuestaFormDialog({
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              onClick={() => guardar(true)}
-            >
-              Guardar y anotar otra
-            </Button>
+            {!isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => guardar(true)}
+              >
+                Guardar y anotar otra
+              </Button>
+            )}
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? "Guardando..." : "Guardar"}
             </Button>

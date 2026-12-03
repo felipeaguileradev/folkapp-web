@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Plus, Shirt, Trash2 } from "lucide-react";
+import { LogOut, Pencil, Plus, Shirt, Trash2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import {
@@ -44,6 +44,8 @@ export function MisPrendasContent({
 }: MisPrendasContentProps) {
   const router = useRouter();
   const [isFormOpen, setIsFormOpen] = useState(false);
+  // Anotación en edición (null = formulario de nueva prenda)
+  const [editando, setEditando] = useState<Propuesta | null>(null);
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
 
   const cuadroNombre = (id: string) =>
@@ -89,7 +91,10 @@ export function MisPrendasContent({
       <Button
         className="w-full sm:w-auto"
         size="lg"
-        onClick={() => setIsFormOpen(true)}
+        onClick={() => {
+          setEditando(null);
+          setIsFormOpen(true);
+        }}
       >
         <Plus className="h-4 w-4 mr-1" />
         Anotar prenda
@@ -129,22 +134,38 @@ export function MisPrendasContent({
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {p.estadoRevision === "pendiente" ? (
-                    <>
-                      <Badge variant="secondary">Pendiente</Badge>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={() => handleEliminar(p.id)}
-                        disabled={eliminandoId === p.id}
-                        aria-label={`Eliminar ${p.nombre}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </>
+                    <Badge variant="secondary">Pendiente</Badge>
                   ) : (
                     <Badge variant="destructive">Rechazada</Badge>
                   )}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    onClick={() => {
+                      setEditando(p);
+                      setIsFormOpen(true);
+                    }}
+                    aria-label={`Editar ${p.nombre}`}
+                    title={
+                      p.estadoRevision === "rechazada"
+                        ? "Corregir y reenviar"
+                        : "Editar"
+                    }
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    onClick={() => handleEliminar(p.id)}
+                    disabled={eliminandoId === p.id}
+                    aria-label={`Eliminar ${p.nombre}`}
+                    title="Eliminar"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
                 </div>
               </div>
             ))
@@ -180,6 +201,9 @@ export function MisPrendasContent({
       </Card>
 
       <PropuestaFormDialog
+        // Remontar al cambiar de anotación para precargar sus datos
+        key={editando?.id ?? "nueva"}
+        propuesta={editando}
         open={isFormOpen}
         onOpenChange={setIsFormOpen}
         cuadros={cuadros}

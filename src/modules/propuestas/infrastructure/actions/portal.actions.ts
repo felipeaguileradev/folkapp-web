@@ -9,7 +9,23 @@ import { createClient } from "@/shared/lib/supabase/server";
 import { getCurrentUser } from "@/shared/lib/auth/server";
 import { BAILARIN_HOME } from "@/shared/lib/auth/roles";
 import { createPropuestaSchema } from "@/shared/lib/validations/propuesta.schema";
+import type { z } from "zod";
 import type { Result } from "@/shared/types";
+
+type CreatePropuestaData = z.output<typeof createPropuestaSchema>;
+
+function toRow(d: CreatePropuestaData) {
+  return {
+    nombre: d.nombre,
+    cuadro_id: d.cuadroId,
+    genero: d.genero,
+    categoria: d.categoria,
+    propietario: d.propietario,
+    color: d.color,
+    talla_o_numero: d.tallaONumero,
+    comentarios: d.comentarios,
+  };
+}
 
 async function getBailarinIdActual(): Promise<string | null> {
   const current = await getCurrentUser();
@@ -38,25 +54,67 @@ export async function crearPropuestaAction(
 
   const bailarinId = await getBailarinIdActual();
   if (!bailarinId) {
-    return { success: false, error: "Tu cuenta no está vinculada a un bailarín" };
+    return {
+      success: false,
+      error: "Tu cuenta no está vinculada a un bailarín",
+    };
   }
 
-  const d = parsed.data;
   const supabase = createClient();
   const { error } = await supabase.from("prendas_propuestas").insert({
     bailarin_id: bailarinId,
-    nombre: d.nombre,
-    cuadro_id: d.cuadroId,
-    genero: d.genero,
-    categoria: d.categoria,
-    propietario: d.propietario,
-    color: d.color,
-    talla_o_numero: d.tallaONumero,
-    comentarios: d.comentarios,
+    ...toRow(parsed.data),
   });
 
   if (error) {
     return { success: false, error: "No se pudo guardar la prenda" };
+  }
+
+  revalidatePath(BAILARIN_HOME);
+  return { success: true, data: undefined };
+}
+
+/**
+ * Edita una anotación pendiente o rechazada. Al guardar vuelve a quedar
+ * pendiente (si estaba rechazada, se reenvía a revisión).
+ */
+export async function actualizarPropuestaAction(
+  id: string,
+  input: unknown,
+): Promise<Result<void, string>> {
+  const parsed = createPropuestaSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Datos inválidos",
+    };
+  }
+
+  const bailarinId = await getBailarinIdActual();
+  if (!bailarinId) {
+    return { success: false, error: "No autorizado" };
+  }
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("prendas_propuestas")
+    .update({
+      ...toRow(parsed.data),
+      estado_revision: "pendiente",
+      motivo_rechazo: null,
+      revisado_por: null,
+      revisado_at: null,
+    })
+    .eq("id", id)
+    .eq("bailarin_id", bailarinId)
+    .in("estado_revision", ["pendiente", "rechazada"])
+    .select("id");
+
+  if (error || !data?.length) {
+    return {
+      success: false,
+      error: "Esta prenda ya fue aprobada y no se puede editar",
+    };
   }
 
   revalidatePath(BAILARIN_HOME);
@@ -77,13 +135,13 @@ export async function eliminarPropuestaAction(
     .delete()
     .eq("id", id)
     .eq("bailarin_id", bailarinId)
-    .eq("estado_revision", "pendiente")
+    .in("estado_revision", ["pendiente", "rechazada"])
     .select("id");
 
   if (error || !data?.length) {
     return {
       success: false,
-      error: "Solo puedes eliminar prendas pendientes de revisión",
+      error: "Esta prenda ya fue aprobada y no se puede eliminar",
     };
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -21,6 +21,8 @@ import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/lib/utils";
 import { FEATURES, FeatureKey } from "@/lib/feature-flags";
 import { logoutAction } from "@/modules/auth/presentation/actions";
+import { createClient } from "@/shared/lib/supabase/client";
+import { PROPUESTAS_CAMBIARON } from "@/modules/propuestas/presentation/events";
 
 const NAV_ITEMS: {
   href: string;
@@ -71,10 +73,38 @@ const NAV_ITEMS: {
 
 const visibleNavItems = NAV_ITEMS.filter((item) => FEATURES[item.feature]);
 
+/** Cantidad de prendas anotadas por bailarines pendientes de revisión */
+function usePropuestasPendientes(pathname: string): number {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    if (!FEATURES.propuestas) return;
+    let cancelled = false;
+
+    const cargar = async () => {
+      const { count: total, error } = await createClient()
+        .from("prendas_propuestas")
+        .select("id", { count: "exact", head: true })
+        .eq("estado_revision", "pendiente");
+      if (!cancelled && !error) setCount(total ?? 0);
+    };
+
+    cargar();
+    window.addEventListener(PROPUESTAS_CAMBIARON, cargar);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(PROPUESTAS_CAMBIARON, cargar);
+    };
+  }, [pathname]);
+
+  return count;
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
+  const pendientes = usePropuestasPendientes(pathname);
 
   const handleLogout = async () => {
     await logoutAction();
@@ -125,20 +155,31 @@ export function Sidebar() {
           {visibleNavItems.map((item) => {
             const isActive = pathname.startsWith(item.href);
             const Icon = item.icon;
+            const badge = item.href === "/propuestas" ? pendientes : 0;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setIsOpen(false)}
-                title={item.label}
+                title={
+                  badge > 0 ? `${item.label} (${badge} pendientes)` : item.label
+                }
                 className={cn(
-                  "flex items-center justify-center w-11 h-11 rounded-[14px] transition-all duration-200",
+                  "relative flex items-center justify-center w-11 h-11 rounded-[14px] transition-all duration-200",
                   isActive
                     ? "bg-primary text-white shadow-lg"
                     : "bg-white text-muted-foreground shadow-sm hover:shadow-md hover:text-foreground",
                 )}
               >
                 <Icon className="h-5 w-5" />
+                {badge > 0 && (
+                  <span
+                    className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold leading-[18px] text-center tabular-nums"
+                    aria-hidden="true"
+                  >
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                )}
               </Link>
             );
           })}

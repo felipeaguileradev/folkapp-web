@@ -50,7 +50,9 @@ export async function MisPrendasPage() {
     supabase.from("cuadros").select("id, nombre").order("nombre"),
     supabase
       .from("prendas")
-      .select("id, nombre, codigo_identificador, categoria, cuadro_id, talla_o_numero")
+      .select(
+        "id, nombre, codigo_identificador, categoria, cuadro_id, talla_o_numero",
+      )
       .eq("bailarin_actual", bailarin.id)
       .order("nombre"),
     supabase

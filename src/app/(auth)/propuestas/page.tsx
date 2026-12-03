@@ -4,7 +4,12 @@ import { RevisionPropuestasPage } from "@/modules/propuestas/presentation/pages/
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
+interface PageProps {
+  searchParams: { vista?: string };
+}
+
+export default function Page({ searchParams }: PageProps) {
   if (!isFeatureEnabled("propuestas")) return notFound();
-  return <RevisionPropuestasPage />;
+  const vista = searchParams.vista === "revisadas" ? "revisadas" : "pendientes";
+  return <RevisionPropuestasPage vista={vista} />;
 }

@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, X } from "lucide-react";
+import { Check, ExternalLink, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import { Label } from "@/shared/components/ui/label";
@@ -22,13 +24,22 @@ import {
   aprobarPropuestaAction,
   rechazarPropuestaAction,
 } from "../../infrastructure/actions/revision.actions";
+import { notificarCambioPropuestas } from "../events";
+
+export type VistaRevision = "pendientes" | "revisadas";
 
 interface RevisionPropuestasContentProps {
+  vista: VistaRevision;
   propuestas: PropuestaConDetalle[];
+  totalPendientes: number;
+  limiteRevisadas: number;
 }
 
 export function RevisionPropuestasContent({
+  vista,
   propuestas,
+  totalPendientes,
+  limiteRevisadas,
 }: RevisionPropuestasContentProps) {
   const router = useRouter();
   const { isAdmin } = useUserRole();
@@ -44,6 +55,7 @@ export function RevisionPropuestasContent({
   ) => {
     if (result.success) {
       toast({ title: ok });
+      notificarCambioPropuestas();
       router.refresh();
     } else {
       toast({
@@ -90,77 +102,112 @@ export function RevisionPropuestasContent({
         </p>
       </div>
 
-      {!isAdmin && propuestas.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          Solo un admin puede aprobar o rechazar.
-        </p>
-      )}
+      <nav className="flex gap-2" aria-label="Vista">
+        {(
+          [
+            ["pendientes", `Pendientes (${totalPendientes})`],
+            ["revisadas", "Revisadas"],
+          ] as const
+        ).map(([valor, etiqueta]) => (
+          <Link
+            key={valor}
+            href={
+              valor === "pendientes"
+                ? "/propuestas"
+                : "/propuestas?vista=revisadas"
+            }
+            aria-current={vista === valor ? "page" : undefined}
+            className={cn(
+              "rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
+              vista === valor
+                ? "bg-primary text-primary-foreground"
+                : "bg-white text-muted-foreground shadow-sm hover:text-foreground",
+            )}
+          >
+            {etiqueta}
+          </Link>
+        ))}
+      </nav>
 
-      {propuestas.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-8 text-center">
-          No hay prendas pendientes de revisión.
-        </p>
+      {vista === "revisadas" ? (
+        <HistorialRevisadas propuestas={propuestas} limite={limiteRevisadas} />
       ) : (
-        Array.from(porBailarin.entries()).map(([bailarin, lista]) => (
-          <section key={bailarin} className="space-y-2">
-            <h2 className="text-sm font-semibold text-muted-foreground">
-              {bailarin} ({lista.length})
-            </h2>
-            <div className="space-y-2">
-              {lista.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex flex-col gap-3 rounded-lg border bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{p.nombre}</p>
-                      <Badge variant="outline">{p.cuadroNombre}</Badge>
-                      <Badge variant="secondary">{p.categoria}</Badge>
-                      <Badge variant="outline">
-                        {p.propietario === "Personal" ? "Personal" : "Ballet"}
-                      </Badge>
+        <>
+          {!isAdmin && propuestas.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Solo un admin puede aprobar o rechazar.
+            </p>
+          )}
+
+          {propuestas.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-8 text-center">
+              No hay prendas pendientes de revisión.
+            </p>
+          ) : (
+            Array.from(porBailarin.entries()).map(([bailarin, lista]) => (
+              <section key={bailarin} className="space-y-2">
+                <h2 className="text-sm font-semibold text-muted-foreground">
+                  {bailarin} ({lista.length})
+                </h2>
+                <div className="space-y-2">
+                  {lista.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-col gap-3 rounded-lg border bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-medium">{p.nombre}</p>
+                          <Badge variant="outline">{p.cuadroNombre}</Badge>
+                          <Badge variant="secondary">{p.categoria}</Badge>
+                          <Badge variant="outline">
+                            {p.propietario === "Personal"
+                              ? "Personal"
+                              : "Ballet"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {p.genero}
+                          {p.color && ` · ${p.color}`}
+                          {p.tallaONumero && ` · Talla ${p.tallaONumero}`}
+                          {" · "}
+                          {p.createdAt.toLocaleDateString("es-CL")}
+                        </p>
+                        {p.comentarios && (
+                          <p className="text-xs">{p.comentarios}</p>
+                        )}
+                      </div>
+                      {isAdmin && (
+                        <div className="flex gap-2 shrink-0">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={procesandoId === p.id}
+                            onClick={() => {
+                              setMotivo("");
+                              setRechazando(p);
+                            }}
+                          >
+                            <X className="h-4 w-4 mr-1" />
+                            Rechazar
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={procesandoId === p.id}
+                            onClick={() => aprobar(p)}
+                          >
+                            <Check className="h-4 w-4 mr-1" />
+                            {procesandoId === p.id ? "Aprobando..." : "Aprobar"}
+                          </Button>
+                        </div>
+                      )}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {p.genero}
-                      {p.color && ` · ${p.color}`}
-                      {p.tallaONumero && ` · Talla ${p.tallaONumero}`}
-                      {" · "}
-                      {p.createdAt.toLocaleDateString("es-CL")}
-                    </p>
-                    {p.comentarios && (
-                      <p className="text-xs">{p.comentarios}</p>
-                    )}
-                  </div>
-                  {isAdmin && (
-                    <div className="flex gap-2 shrink-0">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={procesandoId === p.id}
-                        onClick={() => {
-                          setMotivo("");
-                          setRechazando(p);
-                        }}
-                      >
-                        <X className="h-4 w-4 mr-1" />
-                        Rechazar
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={procesandoId === p.id}
-                        onClick={() => aprobar(p)}
-                      >
-                        <Check className="h-4 w-4 mr-1" />
-                        {procesandoId === p.id ? "Aprobando..." : "Aprobar"}
-                      </Button>
-                    </div>
-                  )}
+                  ))}
                 </div>
-              ))}
-            </div>
-          </section>
-        ))
+              </section>
+            ))
+          )}
+        </>
       )}
 
       <Dialog
@@ -169,7 +216,9 @@ export function RevisionPropuestasContent({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Rechazar &ldquo;{rechazando?.nombre}&rdquo;</DialogTitle>
+            <DialogTitle>
+              Rechazar &ldquo;{rechazando?.nombre}&rdquo;
+            </DialogTitle>
             <DialogDescription>
               El bailarín verá el motivo en su portal.
             </DialogDescription>
@@ -195,6 +244,68 @@ export function RevisionPropuestasContent({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function HistorialRevisadas({
+  propuestas,
+  limite,
+}: {
+  propuestas: PropuestaConDetalle[];
+  limite: number;
+}) {
+  if (propuestas.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground py-8 text-center">
+        Todavía no hay prendas revisadas.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      {propuestas.map((p) => (
+        <div
+          key={p.id}
+          className="flex flex-col gap-2 rounded-lg border bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-medium">{p.nombre}</p>
+              {p.estadoRevision === "aprobada" ? (
+                <Badge>Aprobada</Badge>
+              ) : (
+                <Badge variant="destructive">Rechazada</Badge>
+              )}
+              <Badge variant="outline">{p.cuadroNombre}</Badge>
+              <Badge variant="secondary">{p.categoria}</Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {p.bailarinNombre}
+              {p.tallaONumero && ` · Talla ${p.tallaONumero}`}
+              {p.revisadoAt &&
+                ` · Revisada el ${p.revisadoAt.toLocaleDateString("es-CL")}`}
+            </p>
+            {p.estadoRevision === "rechazada" && p.motivoRechazo && (
+              <p className="text-xs">Motivo: {p.motivoRechazo}</p>
+            )}
+          </div>
+          {p.estadoRevision === "aprobada" && p.prendaId && (
+            <Button variant="ghost" size="sm" asChild className="shrink-0">
+              <Link href={`/inventario/${p.prendaId}`}>
+                <ExternalLink className="h-4 w-4 mr-1" />
+                Ver en inventario
+              </Link>
+            </Button>
+          )}
+        </div>
+      ))}
+      {propuestas.length >= limite && (
+        <p className="text-xs text-muted-foreground text-center pt-2">
+          Se muestran las últimas {limite} revisiones.
+        </p>
+      )}
     </div>
   );
 }
