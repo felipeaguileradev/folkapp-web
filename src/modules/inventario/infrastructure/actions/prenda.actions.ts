@@ -75,7 +75,7 @@ export async function uploadPrendaImage(
  */
 export async function crearPrendaAction(
   data: CreatePrendaInput,
-  cuadroName: "Huaso" | "Norte" | "Rapa Nui",
+  cuadroName: string,
 ): Promise<Result<Prenda, string>> {
   const supabase = createClient();
   const repository = new SupabasePrendaRepository(supabase);
@@ -106,7 +106,7 @@ export interface BulkItemOverride {
  */
 export async function crearPrendasMasivoAction(
   baseData: CreatePrendaInput,
-  cuadroName: "Huaso" | "Norte" | "Rapa Nui",
+  cuadroName: string,
   cantidad: number,
   overrides?: BulkItemOverride[],
 ): Promise<Result<Prenda[], string>> {

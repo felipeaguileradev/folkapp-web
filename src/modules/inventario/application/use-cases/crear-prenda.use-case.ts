@@ -9,7 +9,7 @@ import type { PrendaRepository } from "../../domain/ports";
 import { generateCodigo } from "../services";
 
 /** Nombre del cuadro para mapeo a código */
-type CuadroName = "Huaso" | "Norte" | "Rapa Nui";
+type CuadroName = string;
 
 export interface CrearPrendaDeps {
   prendaRepository: PrendaRepository;
@@ -79,6 +79,8 @@ export async function crearPrenda(
     if (error instanceof SequenceLimitError) {
       return { success: false, error: error.message };
     }
-    return { success: false, error: "Error al crear la prenda" };
+    console.error("[crearPrenda]", error);
+    const detail = error instanceof Error ? `: ${error.message}` : "";
+    return { success: false, error: `Error al crear la prenda${detail}` };
   }
 }

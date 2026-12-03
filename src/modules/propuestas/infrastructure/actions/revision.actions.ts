@@ -15,7 +15,7 @@ import {
   type PropuestaDetalleRow,
 } from "../propuesta.mapper";
 
-type CuadroName = "Huaso" | "Norte" | "Rapa Nui";
+type CuadroName = string;
 
 function revalidar() {
   revalidatePath("/propuestas");

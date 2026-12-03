@@ -4,7 +4,7 @@ import { CodigoIdentificador } from "../../domain/value-objects";
 import type { PrendaRepository } from "../../domain/ports";
 
 /** Nombre del cuadro para mapeo a código */
-type CuadroName = "Huaso" | "Norte" | "Rapa Nui";
+type CuadroName = string;
 
 /**
  * Servicio de aplicación que genera códigos identificadores para prendas.

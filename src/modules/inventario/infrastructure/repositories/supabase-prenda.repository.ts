@@ -11,6 +11,7 @@ import type {
   InventarioSummaryItem,
 } from "../../domain/ports";
 import { PrendaMapper } from "../mappers";
+import { getCuadroCode } from "../../domain/value-objects";
 import type { PrendaRow } from "../mappers";
 
 /**
@@ -171,7 +172,7 @@ export class SupabasePrendaRepository implements PrendaRepository {
   ): Promise<number> {
     // Mapear género y cuadro a sus códigos de una letra
     const generoCode = this.mapGeneroToCode(genero);
-    const cuadroCode = this.mapCuadroToCode(cuadro);
+    const cuadroCode = getCuadroCode(cuadro);
     const prefix = `${generoCode}${cuadroCode}-`;
 
     // Buscar todas las prendas con ese prefijo
@@ -194,7 +195,7 @@ export class SupabasePrendaRepository implements PrendaRepository {
       return parseInt(numericPart, 10);
     });
 
-    const maxNumber = Math.max(...numbers);
+    const maxNumber = Math.max(0, ...numbers.filter((n) => !Number.isNaN(n)));
     return maxNumber + 1;
   }
 
@@ -286,14 +287,5 @@ export class SupabasePrendaRepository implements PrendaRepository {
       Unisex: "U",
     };
     return map[genero];
-  }
-
-  private mapCuadroToCode(cuadro: string): string {
-    const map: Record<string, string> = {
-      Huaso: "H",
-      Norte: "N",
-      "Rapa Nui": "R",
-    };
-    return map[cuadro] ?? cuadro[0];
   }
 }

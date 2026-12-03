@@ -1,1 +1,1 @@
-export { CodigoIdentificador } from "./codigo-identificador";
+export { CodigoIdentificador, getCuadroCode } from "./codigo-identificador";

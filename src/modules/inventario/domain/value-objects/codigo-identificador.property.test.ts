@@ -166,4 +166,17 @@ describe("CodigoIdentificador - Property Tests", () => {
       ),
     );
   });
+
+  it("Cuadros nuevos usan la primera letra del nombre", () => {
+    expect(
+      CodigoIdentificador.fromParts("Masculino", "Patagonia", 1).toString(),
+    ).toBe("MP-001");
+    expect(
+      CodigoIdentificador.fromParts("Femenino", "Ñandú", 12).toString(),
+    ).toBe("FN-012");
+    expect(CodigoIdentificador.parse("UP-007").getCuadroName()).toBeNull();
+    expect(() =>
+      CodigoIdentificador.fromParts("Masculino", "  ", 1),
+    ).toThrow("Cuadro inválido");
+  });
 });

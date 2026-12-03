@@ -184,7 +184,7 @@ export function PrendaForm({
             comentarios: comentarios || null,
             fechaIngreso: new Date(fechaIngreso),
           },
-          cuadro.nombre as "Huaso" | "Norte" | "Rapa Nui",
+          cuadro.nombre,
         );
 
         if (result.success) {

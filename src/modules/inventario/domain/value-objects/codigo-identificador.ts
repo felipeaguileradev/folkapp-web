@@ -3,11 +3,11 @@ import type { Genero } from "@/shared/types";
 /** Letra que representa el género en el código identificador */
 type GeneroCode = "M" | "F" | "U";
 
-/** Letra que representa el cuadro en el código identificador */
-type CuadroCode = "H" | "N" | "R";
+/** Letra (A-Z) que representa el cuadro en el código identificador */
+type CuadroCode = string;
 
-/** Nombre del cuadro para mapeo */
-type CuadroName = "Huaso" | "Norte" | "Rapa Nui";
+/** Nombre del cuadro (cualquier cuadro registrado) */
+type CuadroName = string;
 
 const GENERO_MAP: Record<Genero, GeneroCode> = {
   Masculino: "M",
@@ -15,7 +15,8 @@ const GENERO_MAP: Record<Genero, GeneroCode> = {
   Unisex: "U",
 };
 
-const CUADRO_MAP: Record<CuadroName, CuadroCode> = {
+/** Letras fijas de los cuadros originales (los códigos existentes dependen de ellas) */
+const CUADRO_MAP: Record<string, CuadroCode> = {
   Huaso: "H",
   Norte: "N",
   "Rapa Nui": "R",
@@ -27,13 +28,36 @@ const GENERO_REVERSE_MAP: Record<GeneroCode, Genero> = {
   U: "Unisex",
 };
 
-const CUADRO_REVERSE_MAP: Record<CuadroCode, CuadroName> = {
+const CUADRO_REVERSE_MAP: Record<string, CuadroName> = {
   H: "Huaso",
   N: "Norte",
   R: "Rapa Nui",
 };
 
-const CODIGO_REGEX = /^[MFU][HNR]-\d{3}$/;
+const CODIGO_REGEX = /^[MFU][A-Z]-\d{3}$/;
+
+/**
+ * Letra del cuadro para el código identificador.
+ * Usa el mapa fijo para los cuadros originales; para cualquier otro cuadro
+ * toma la primera letra del nombre, sin tildes y en mayúscula (Patagonia → P).
+ * @throws Error si el nombre no empieza con una letra
+ */
+export function getCuadroCode(cuadroName: CuadroName): CuadroCode {
+  const known = CUADRO_MAP[cuadroName.trim()];
+  if (known) return known;
+
+  const letter = cuadroName
+    .trim()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .charAt(0)
+    .toUpperCase();
+
+  if (!/^[A-Z]$/.test(letter)) {
+    throw new Error(`Cuadro inválido: ${cuadroName}`);
+  }
+  return letter;
+}
 
 /**
  * Value Object que representa el código identificador de una prenda.
@@ -71,15 +95,12 @@ export class CodigoIdentificador {
     }
 
     const generoCode = GENERO_MAP[genero];
-    const cuadroCode = CUADRO_MAP[cuadroName];
 
     if (!generoCode) {
       throw new Error(`Género inválido: ${genero}`);
     }
 
-    if (!cuadroCode) {
-      throw new Error(`Cuadro inválido: ${cuadroName}`);
-    }
+    const cuadroCode = getCuadroCode(cuadroName);
 
     return new CodigoIdentificador(generoCode, cuadroCode, secuencial);
   }
@@ -107,9 +128,12 @@ export class CodigoIdentificador {
     return GENERO_REVERSE_MAP[this.genero];
   }
 
-  /** Retorna el nombre completo del cuadro */
-  getCuadroName(): CuadroName {
-    return CUADRO_REVERSE_MAP[this.cuadro];
+  /**
+   * Retorna el nombre completo del cuadro si es uno de los originales;
+   * para otros cuadros solo se conoce la letra, así que retorna null.
+   */
+  getCuadroName(): CuadroName | null {
+    return CUADRO_REVERSE_MAP[this.cuadro] ?? null;
   }
 
   /** Retorna el código formateado: "MH-001" */

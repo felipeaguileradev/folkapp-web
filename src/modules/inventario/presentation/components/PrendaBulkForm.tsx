@@ -176,7 +176,7 @@ export function PrendaBulkForm({ onSuccess, cuadros }: PrendaBulkFormProps) {
 
       const result = await crearPrendasMasivoAction(
         baseData,
-        cuadro.nombre as "Huaso" | "Norte" | "Rapa Nui",
+        cuadro.nombre,
         cantidad,
         bulkOverrides,
       );
