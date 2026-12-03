@@ -16,6 +16,8 @@ export interface PrendaRow {
   codigo_identificador: string;
   nombre: string;
   cuadro_id: string;
+  /** Puede faltar si la migración aún no se aplicó */
+  cuadros_adicionales?: string[] | null;
   genero: string;
   categoria: string;
   color: string | null;
@@ -38,6 +40,7 @@ export interface PrendaInsertRow {
   codigo_identificador: string;
   nombre: string;
   cuadro_id: string;
+  cuadros_adicionales?: string[];
   genero: string;
   categoria: string;
   color: string | null;
@@ -56,6 +59,7 @@ export interface PrendaInsertRow {
 export interface PrendaUpdateRow {
   nombre?: string;
   cuadro_id?: string;
+  cuadros_adicionales?: string[];
   genero?: string;
   categoria?: string;
   color?: string | null;
@@ -83,6 +87,7 @@ export class PrendaMapper {
       codigoIdentificador: row.codigo_identificador,
       nombre: row.nombre,
       cuadroId: row.cuadro_id,
+      cuadrosAdicionales: row.cuadros_adicionales ?? [],
       genero: row.genero as Genero,
       categoria: row.categoria as Categoria,
       color: row.color,
@@ -103,7 +108,7 @@ export class PrendaMapper {
 
   /** Convierte un CreatePrendaDTO a la fila de inserción para la DB */
   static toInsertRow(dto: CreatePrendaDTO): PrendaInsertRow {
-    return {
+    const row: PrendaInsertRow = {
       codigo_identificador: dto.codigoIdentificador,
       nombre: dto.nombre,
       cuadro_id: dto.cuadroId,
@@ -120,6 +125,12 @@ export class PrendaMapper {
       comentarios: dto.comentarios ?? null,
       fecha_ingreso: dto.fechaIngreso.toISOString().split("T")[0],
     };
+    // Solo se envía si hay adicionales: así crear prendas sigue funcionando
+    // aunque la columna todavía no exista.
+    if (dto.cuadrosAdicionales?.length) {
+      row.cuadros_adicionales = dto.cuadrosAdicionales;
+    }
+    return row;
   }
 
   /** Convierte un UpdatePrendaDTO a la fila de actualización para la DB */
@@ -128,6 +139,8 @@ export class PrendaMapper {
 
     if (dto.nombre !== undefined) row.nombre = dto.nombre;
     if (dto.cuadroId !== undefined) row.cuadro_id = dto.cuadroId;
+    if (dto.cuadrosAdicionales !== undefined)
+      row.cuadros_adicionales = dto.cuadrosAdicionales;
     if (dto.genero !== undefined) row.genero = dto.genero;
     if (dto.categoria !== undefined) row.categoria = dto.categoria;
     if (dto.color !== undefined) row.color = dto.color;

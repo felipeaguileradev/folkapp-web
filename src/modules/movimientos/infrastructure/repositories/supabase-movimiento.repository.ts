@@ -31,7 +31,9 @@ export class SupabaseMovimientoRepository implements MovimientoRepository {
 
   async findActivos(filters: MovimientoFilters): Promise<Movimiento[]> {
     let query = filters.cuadroId
-      ? this.supabase.from("movimientos").select("*, prendas!inner(cuadro_id)")
+      ? this.supabase
+          .from("movimientos")
+          .select("*, prendas!inner(cuadro_id, cuadros_adicionales)")
       : this.supabase.from("movimientos").select("*");
 
     if (filters.tipo) {
@@ -43,7 +45,11 @@ export class SupabaseMovimientoRepository implements MovimientoRepository {
     }
 
     if (filters.cuadroId) {
-      query = query.eq("prendas.cuadro_id", filters.cuadroId);
+      // Prendas cuyo cuadro principal o alguno de sus adicionales es este
+      query = query.or(
+        `cuadro_id.eq.${filters.cuadroId},cuadros_adicionales.cs.{${filters.cuadroId}}`,
+        { referencedTable: "prendas" },
+      );
     }
 
     const { data, error } = await query.order("created_at", {

@@ -33,6 +33,7 @@ export interface PrendaAsignadaResumen {
   nombre: string;
   codigo: string;
   categoria: string;
+  /** Cuadro bajo el que se muestra (el que baila, si la prenda es de varios) */
   cuadroId: string;
   talla: string | null;
 }

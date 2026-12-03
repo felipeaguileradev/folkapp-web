@@ -37,6 +37,7 @@ function createMockPrenda(overrides: Partial<Prenda> = {}): Prenda {
     codigoIdentificador: "MH-001",
     nombre: "Prenda test",
     cuadroId: "cuadro-1",
+    cuadrosAdicionales: [],
     genero: "Masculino",
     categoria: "Accesorio",
     color: null,
@@ -99,6 +100,7 @@ function createMockRepository(prendas: Prenda[]): PrendaRepository {
     delete: async () => {},
     getNextSequentialNumber: async () => 1,
     getSummary: async () => [],
+    countByEstado: async () => ({ Disponible: 0, "En uso": 0, "En reparación": 0, Faltante: 0, Prestada: 0, "Dada de baja": 0 }),
   };
 }
 

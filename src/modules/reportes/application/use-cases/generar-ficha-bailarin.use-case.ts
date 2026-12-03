@@ -2,6 +2,7 @@ import type { Result } from "@/shared/types";
 import type { FichaBailarin } from "../../domain/entities";
 import type { BailarinRepository } from "@/modules/bailarines/domain/ports";
 import type { PrendaRepository } from "@/modules/inventario/domain/ports";
+import { prendaUsaCuadro } from "@/modules/inventario/domain/rules";
 
 export interface GenerarFichaBailarinDeps {
   bailarinRepository: BailarinRepository;
@@ -39,7 +40,7 @@ export async function generarFichaBailarin(
 
     for (const cuadroId of bailarin.cuadrosActivos) {
       vestuarioPorCuadro[cuadroId] = prendasAsignadas
-        .filter((p) => p.cuadroId === cuadroId)
+        .filter((p) => prendaUsaCuadro(p, cuadroId))
         .map((p) => ({ nombre: p.nombre, categoria: p.categoria }));
     }
 

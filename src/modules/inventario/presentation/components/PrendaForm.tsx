@@ -31,6 +31,7 @@ import {
   type BailarinOption,
 } from "@/modules/bailarines/infrastructure/actions";
 import { ImageUploader } from "./ImageUploader";
+import { CuadrosAdicionalesPicker } from "./CuadrosAdicionalesPicker";
 
 interface PrendaFormProps {
   prenda?: Prenda;
@@ -76,6 +77,12 @@ export function PrendaForm({
   // Form state
   const [nombre, setNombre] = useState(source?.nombre ?? "");
   const [cuadroId, setCuadroId] = useState(source?.cuadroId ?? "");
+  const [cuadrosAdicionales, setCuadrosAdicionales] = useState<string[]>(() => {
+    const validos = new Set(cuadros.map((c) => c.id));
+    return (source?.cuadrosAdicionales ?? []).filter((id) => validos.has(id));
+  });
+  // El cuadro principal nunca cuenta como adicional
+  const adicionalesFinales = cuadrosAdicionales.filter((id) => id !== cuadroId);
   const [genero, setGenero] = useState<Genero | "">(source?.genero ?? "");
   const [categoria, setCategoria] = useState<Categoria | "">(
     source?.categoria ?? "",
@@ -133,9 +140,17 @@ export function PrendaForm({
       }
 
       if (isEditing) {
+        const adicionalesCambiaron =
+          adicionalesFinales.length !== prenda.cuadrosAdicionales.length ||
+          adicionalesFinales.some(
+            (id) => !prenda.cuadrosAdicionales.includes(id),
+          );
         const result = await actualizarPrendaAction(prenda.id, {
           nombre,
           cuadroId,
+          ...(adicionalesCambiaron
+            ? { cuadrosAdicionales: adicionalesFinales }
+            : {}),
           genero,
           categoria,
           estado,
@@ -169,6 +184,7 @@ export function PrendaForm({
           {
             nombre,
             cuadroId,
+            cuadrosAdicionales: adicionalesFinales,
             genero,
             categoria,
             estado,
@@ -258,6 +274,13 @@ export function PrendaForm({
           </Select>
         </div>
       </div>
+
+      <CuadrosAdicionalesPicker
+        cuadros={cuadros}
+        cuadroPrincipalId={cuadroId}
+        value={adicionalesFinales}
+        onChange={setCuadrosAdicionales}
+      />
 
       {/* Categoría y Estado */}
       <div className="grid gap-4 sm:grid-cols-2">

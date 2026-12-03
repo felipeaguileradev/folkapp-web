@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Trash2, Copy } from "lucide-react";
+import { Trash2, Copy, Shirt } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -28,8 +28,8 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "@/shared/hooks/useToast";
 import type { Prenda } from "../../domain/entities";
-import type { EstadoPrenda } from "@/shared/types";
 import type { Cuadro } from "@/modules/cuadros/domain/entities";
+import { ESTADO_STYLES } from "./estado-styles";
 import {
   eliminarPrendaAction,
   eliminarPrendasMasivoAction,
@@ -39,19 +39,19 @@ import { PrendaFormDialog } from "./PrendaFormDialog";
 interface PrendaTableProps {
   prendas: Prenda[];
   cuadros: Cuadro[];
+  /** Nombre de cada bailarín asignado, por id */
+  bailarinNombres: Record<string, string>;
 }
 
-const ESTADO_STYLES: Record<EstadoPrenda, string> = {
-  Disponible: "bg-green-100 text-green-800 border-green-200",
-  "En uso": "bg-blue-100 text-blue-800 border-blue-200",
-  "En reparación": "bg-yellow-100 text-yellow-800 border-yellow-200",
-  Faltante: "bg-red-100 text-red-800 border-red-200",
-  Prestada: "bg-purple-100 text-purple-800 border-purple-200",
-  "Dada de baja": "bg-gray-100 text-gray-800 border-gray-200",
-};
-
-export function PrendaTable({ prendas, cuadros }: PrendaTableProps) {
+export function PrendaTable({
+  prendas,
+  cuadros,
+  bailarinNombres,
+}: PrendaTableProps) {
   const router = useRouter();
+  const cuadroById = new Map(cuadros.map((c) => [c.id, c]));
+
+  const openPrenda = (id: string) => router.push(`/inventario/${id}`);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -190,84 +190,151 @@ export function PrendaTable({ prendas, cuadros }: PrendaTableProps) {
                 aria-label="Seleccionar todas"
               />
             </TableHead>
+            <TableHead className="w-14">
+              <span className="sr-only">Foto</span>
+            </TableHead>
             <TableHead>Código</TableHead>
-            <TableHead>Nombre</TableHead>
-            <TableHead>Categoría</TableHead>
-            <TableHead>Género</TableHead>
+            <TableHead>Prenda</TableHead>
+            <TableHead>Cuadro</TableHead>
+            <TableHead>Talla</TableHead>
             <TableHead>Estado</TableHead>
+            <TableHead>Asignada a</TableHead>
             <TableHead>Propietario</TableHead>
             <TableHead className="w-12"></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {prendas.map((prenda) => (
-            <TableRow
-              key={prenda.id}
-              className={cn(
-                "cursor-pointer",
-                selectedIds.has(prenda.id) && "bg-muted/50",
-              )}
-            >
-              <TableCell onClick={(e) => e.stopPropagation()}>
-                <Checkbox
-                  checked={selectedIds.has(prenda.id)}
-                  onCheckedChange={(checked) =>
-                    handleSelectOne(prenda.id, !!checked)
-                  }
-                  aria-label={`Seleccionar ${prenda.nombre}`}
-                />
-              </TableCell>
-              <TableCell>
-                <Link
-                  href={`/inventario/${prenda.id}`}
-                  className="font-mono text-sm font-medium hover:underline"
-                >
-                  {prenda.codigoIdentificador}
-                </Link>
-              </TableCell>
-              <TableCell>
-                <Link
-                  href={`/inventario/${prenda.id}`}
-                  className="hover:underline"
-                >
-                  {prenda.nombre}
-                </Link>
-              </TableCell>
-              <TableCell>{prenda.categoria}</TableCell>
-              <TableCell>{prenda.genero}</TableCell>
-              <TableCell>
-                <Badge
-                  variant="outline"
-                  className={cn(ESTADO_STYLES[prenda.estado])}
-                >
-                  {prenda.estado}
-                </Badge>
-              </TableCell>
-              <TableCell>{prenda.propietario}</TableCell>
-              <TableCell onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-                    onClick={() => setDuplicateTarget(prenda)}
-                    title="Crear copia"
+          {prendas.map((prenda) => {
+            const cuadro = cuadroById.get(prenda.cuadroId);
+            const otrosCuadros = prenda.cuadrosAdicionales
+              .map((id) => cuadroById.get(id)?.nombre)
+              .filter((n): n is string => !!n);
+            const bailarinNombre = prenda.bailarinActualId
+              ? bailarinNombres[prenda.bailarinActualId]
+              : undefined;
+
+            return (
+              <TableRow
+                key={prenda.id}
+                onClick={() => openPrenda(prenda.id)}
+                className={cn(
+                  "cursor-pointer",
+                  selectedIds.has(prenda.id) && "bg-muted/50",
+                )}
+              >
+                <TableCell onClick={(e) => e.stopPropagation()}>
+                  <Checkbox
+                    checked={selectedIds.has(prenda.id)}
+                    onCheckedChange={(checked) =>
+                      handleSelectOne(prenda.id, !!checked)
+                    }
+                    aria-label={`Seleccionar ${prenda.nombre}`}
+                  />
+                </TableCell>
+                <TableCell>
+                  <PrendaThumbnail
+                    fotoUrl={prenda.fotoUrl}
+                    nombre={prenda.nombre}
+                  />
+                </TableCell>
+                <TableCell>
+                  {/* Link real para teclado y "abrir en otra pestaña" */}
+                  <Link
+                    href={`/inventario/${prenda.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="font-mono text-sm font-medium hover:underline whitespace-nowrap"
                   >
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                    onClick={() => handleDeleteSingle(prenda)}
-                    title="Eliminar prenda"
+                    {prenda.codigoIdentificador}
+                  </Link>
+                </TableCell>
+                <TableCell>
+                  <p className="font-medium leading-tight">{prenda.nombre}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5 whitespace-nowrap">
+                    {prenda.categoria} · {prenda.genero}
+                    {prenda.color ? ` · ${prenda.color}` : ""}
+                  </p>
+                </TableCell>
+                <TableCell>
+                  {cuadro ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: cuadro.colorUi }}
+                      />
+                      {cuadro.nombre}
+                      {otrosCuadros.length > 0 && (
+                        <span
+                          className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground"
+                          title={`También en: ${otrosCuadros.join(", ")}`}
+                          aria-label={`También en: ${otrosCuadros.join(", ")}`}
+                        >
+                          +{otrosCuadros.length}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <Empty />
+                  )}
+                </TableCell>
+                <TableCell>{prenda.tallaONumero ?? <Empty />}</TableCell>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "whitespace-nowrap",
+                      ESTADO_STYLES[prenda.estado],
+                    )}
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
+                    {prenda.estado}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  {prenda.bailarinActualId ? (
+                    <Link
+                      href={`/bailarines/${prenda.bailarinActualId}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="hover:underline"
+                    >
+                      {bailarinNombre ?? "Ver bailarín"}
+                    </Link>
+                  ) : (
+                    <Empty />
+                  )}
+                </TableCell>
+                <TableCell>
+                  <p>{prenda.propietario}</p>
+                  {prenda.propietario === "Personal" &&
+                    prenda.propietarioNombre && (
+                      <p className="text-xs text-muted-foreground">
+                        {prenda.propietarioNombre}
+                      </p>
+                    )}
+                </TableCell>
+                <TableCell onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                      onClick={() => setDuplicateTarget(prenda)}
+                      title="Crear copia"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => handleDeleteSingle(prenda)}
+                      title="Eliminar prenda"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
 
@@ -333,4 +400,37 @@ export function PrendaTable({ prendas, cuadros }: PrendaTableProps) {
       />
     </>
   );
+}
+
+/** Miniatura de la foto de la prenda, o un ícono si no tiene foto */
+function PrendaThumbnail({
+  fotoUrl,
+  nombre,
+}: {
+  fotoUrl: string | null;
+  nombre: string;
+}) {
+  if (!fotoUrl) {
+    return (
+      <div className="flex h-10 w-10 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <Shirt className="h-4 w-4" aria-hidden />
+      </div>
+    );
+  }
+
+  return (
+    // <img> simple: next/image exige declarar el dominio de Supabase en next.config
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={fotoUrl}
+      alt={nombre}
+      loading="lazy"
+      className="h-10 w-10 rounded-md object-cover"
+    />
+  );
+}
+
+/** Marcador para celdas sin dato */
+function Empty() {
+  return <span className="text-muted-foreground">—</span>;
 }

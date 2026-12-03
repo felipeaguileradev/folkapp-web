@@ -7,6 +7,7 @@ import {
   GeneroBailarin,
 } from "@/shared/types";
 import { Bailarin, BailarinRepository } from "../../domain";
+import { prendaUsaCuadro } from "@/modules/inventario/domain/rules";
 
 /** Ítem de plantilla de vestuario requerido */
 export interface PlantillaItem {
@@ -26,6 +27,8 @@ export interface PrendaAsignada {
   categoria: Categoria;
   estado: string;
   cuadroId: string;
+  /** Otros cuadros en que se usa (además del principal) */
+  cuadrosAdicionales?: string[];
 }
 
 /** Resultado de completitud por cuadro */
@@ -72,11 +75,12 @@ export async function obtenerPerfilBailarin(
 
     const prendas = await deps.prendaRepository.findByBailarinId(bailarinId);
 
-    // Agrupar prendas por cuadro
+    // Agrupar prendas por cuadro (una prenda compartida cuenta en cada
+    // cuadro en que se usa)
     const vestuarioPorCuadro: Record<string, PrendaAsignada[]> = {};
     for (const cuadroId of bailarin.cuadrosActivos) {
-      vestuarioPorCuadro[cuadroId] = prendas.filter(
-        (p) => p.cuadroId === cuadroId,
+      vestuarioPorCuadro[cuadroId] = prendas.filter((p) =>
+        prendaUsaCuadro(p, cuadroId),
       );
     }
 

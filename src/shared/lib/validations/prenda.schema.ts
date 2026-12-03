@@ -3,6 +3,8 @@ import { z } from "zod";
 export const createPrendaSchema = z.object({
   nombre: z.string().min(1).max(100),
   cuadroId: z.string().uuid(),
+  /** Otros cuadros en los que se usa la prenda (además del principal) */
+  cuadrosAdicionales: z.array(z.string().uuid()).max(20).optional(),
   genero: z.enum(["Masculino", "Femenino", "Unisex"]),
   categoria: z.enum([
     "Tocado",

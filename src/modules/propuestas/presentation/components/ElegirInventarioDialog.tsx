@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select";
 import { toast } from "@/shared/hooks/useToast";
+import { prendaUsaCuadro } from "@/modules/inventario/domain/rules";
 import {
   elegirPrendasInventarioAction,
   obtenerCatalogoAction,
@@ -90,7 +91,7 @@ export function ElegirInventarioDialog({
     if (!catalogo) return [];
     const q = normalizar(busqueda.trim());
     return catalogo.filter((p) => {
-      if (cuadroId !== TODOS && p.cuadroId !== cuadroId) return false;
+      if (cuadroId !== TODOS && !prendaUsaCuadro(p, cuadroId)) return false;
       if (categoria !== TODOS && p.categoria !== categoria) return false;
       if (!q) return true;
       return normalizar(

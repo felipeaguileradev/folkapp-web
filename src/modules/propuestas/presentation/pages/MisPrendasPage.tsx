@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/shared/lib/auth/server";
 import { logoutAction } from "@/modules/auth/presentation/actions";
 import { Button } from "@/shared/components/ui/button";
 import type { GeneroBailarin } from "@/shared/types";
+import { cuadroParaAgrupar } from "@/modules/inventario/domain/rules";
 import {
   PROPUESTA_PORTAL_SELECT,
   propuestaToDomain,
@@ -21,7 +22,7 @@ export async function MisPrendasPage() {
   const supabase = createClient();
   const { data: bailarin } = await supabase
     .from("bailarines")
-    .select("id, nombre_completo, genero")
+    .select("id, nombre_completo, genero, cuadros_activos")
     .eq("user_id", current.user.id)
     .maybeSingle();
 
@@ -52,7 +53,7 @@ export async function MisPrendasPage() {
     supabase
       .from("prendas")
       .select(
-        "id, nombre, codigo_identificador, categoria, cuadro_id, talla_o_numero",
+        "id, nombre, codigo_identificador, categoria, cuadro_id, cuadros_adicionales, talla_o_numero",
       )
       .eq("bailarin_actual", bailarin.id)
       .order("nombre"),
@@ -69,7 +70,11 @@ export async function MisPrendasPage() {
       nombre: p.nombre,
       codigo: p.codigo_identificador,
       categoria: p.categoria,
-      cuadroId: p.cuadro_id,
+      // Prendas de varios cuadros: bajo el cuadro que baila el bailarín
+      cuadroId: cuadroParaAgrupar(
+        { cuadroId: p.cuadro_id, cuadrosAdicionales: p.cuadros_adicionales },
+        (bailarin.cuadros_activos as string[] | null) ?? [],
+      ),
       talla: p.talla_o_numero,
     }),
   );

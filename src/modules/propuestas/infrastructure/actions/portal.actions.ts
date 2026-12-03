@@ -165,6 +165,8 @@ export interface CatalogoPrenda {
   codigo: string;
   nombre: string;
   cuadroId: string;
+  /** Otros cuadros en que se usa (además del principal) */
+  cuadrosAdicionales: string[];
   genero: string;
   categoria: string;
   color: string | null;
@@ -182,6 +184,8 @@ interface CatalogoRow {
   codigo_identificador: string;
   nombre: string;
   cuadro_id: string;
+  /** Puede faltar si la migración aún no se aplicó */
+  cuadros_adicionales?: string[] | null;
   genero: string;
   categoria: string;
   color: string | null;
@@ -232,6 +236,7 @@ export async function obtenerCatalogoAction(): Promise<
       codigo: r.codigo_identificador,
       nombre: r.nombre,
       cuadroId: r.cuadro_id,
+      cuadrosAdicionales: r.cuadros_adicionales ?? [],
       genero: r.genero,
       categoria: r.categoria,
       color: r.color,

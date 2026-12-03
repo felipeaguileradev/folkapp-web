@@ -17,6 +17,7 @@ function createMockPrenda(overrides: Partial<Prenda> = {}): Prenda {
     codigoIdentificador: "MH-001",
     nombre: "Manta",
     cuadroId: "cuadro-1",
+    cuadrosAdicionales: [],
     genero: "Masculino",
     categoria: "Ropa superior",
     color: null,
@@ -89,6 +90,7 @@ function createMockPrendaRepository(
     delete: vi.fn().mockResolvedValue(undefined),
     getNextSequentialNumber: vi.fn().mockResolvedValue(1),
     getSummary: vi.fn().mockResolvedValue([]),
+    countByEstado: vi.fn().mockResolvedValue({ Disponible: 0, "En uso": 0, "En reparación": 0, Faltante: 0, Prestada: 0, "Dada de baja": 0 }),
     ...overrides,
   };
 }

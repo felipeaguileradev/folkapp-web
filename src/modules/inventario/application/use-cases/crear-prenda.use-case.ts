@@ -7,6 +7,7 @@ import {
 import type { Prenda, CreatePrendaDTO } from "../../domain/entities";
 import type { PrendaRepository } from "../../domain/ports";
 import { generateCodigo } from "../services";
+import { normalizarCuadrosAdicionales } from "../../domain/rules";
 
 /** Nombre del cuadro para mapeo a código */
 type CuadroName = string;
@@ -58,6 +59,10 @@ export async function crearPrenda(
       codigoIdentificador,
       nombre: parsed.data.nombre,
       cuadroId: parsed.data.cuadroId,
+      cuadrosAdicionales: normalizarCuadrosAdicionales(
+        parsed.data.cuadroId,
+        parsed.data.cuadrosAdicionales,
+      ),
       genero: parsed.data.genero,
       categoria: parsed.data.categoria,
       color: parsed.data.color ?? null,

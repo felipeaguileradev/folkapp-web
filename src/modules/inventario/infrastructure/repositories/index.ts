@@ -1,1 +1,4 @@
-export { SupabasePrendaRepository } from "./supabase-prenda.repository";
+export {
+  SupabasePrendaRepository,
+  filtroCuadroPrenda,
+} from "./supabase-prenda.repository";

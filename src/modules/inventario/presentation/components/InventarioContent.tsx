@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import { Plus, BarChart3 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import type { Prenda } from "../../domain/entities";
-import type { PrendaFilters, InventarioSummaryItem } from "../../domain/ports";
+import type {
+  PrendaFilters,
+  InventarioSummaryItem,
+  EstadoCounts,
+} from "../../domain/ports";
 import type { Cuadro } from "@/modules/cuadros/domain/entities";
 import { PrendaTable } from "./PrendaTable";
 import { PrendaFiltersBar } from "./PrendaFiltersBar";
@@ -14,6 +18,7 @@ import { PrendaSearchInput } from "./PrendaSearchInput";
 import { PrendaPagination } from "./PrendaPagination";
 import { PrendaFormDialog } from "./PrendaFormDialog";
 import { InventarioSummaryDialog } from "./InventarioSummaryDialog";
+import { EstadoCountsBar } from "./EstadoCountsBar";
 
 interface InventarioContentProps {
   prendas: Prenda[];
@@ -25,6 +30,9 @@ interface InventarioContentProps {
   searchQuery: string;
   cuadros: Cuadro[];
   summary: InventarioSummaryItem[];
+  estadoCounts: EstadoCounts;
+  /** Nombre de cada bailarín asignado, por id */
+  bailarinNombres: Record<string, string>;
 }
 
 export function InventarioContent({
@@ -37,6 +45,8 @@ export function InventarioContent({
   searchQuery,
   cuadros,
   summary,
+  estadoCounts,
+  bailarinNombres,
 }: InventarioContentProps) {
   const router = useRouter();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -84,8 +94,15 @@ export function InventarioContent({
         <PrendaFiltersBar currentFilters={filters} cuadros={cuadros} />
       </div>
 
+      {/* Conteo por estado (filtro rápido) */}
+      <EstadoCountsBar counts={estadoCounts} activeEstado={filters.estado} />
+
       {/* Table */}
-      <PrendaTable prendas={prendas} cuadros={cuadros} />
+      <PrendaTable
+        prendas={prendas}
+        cuadros={cuadros}
+        bailarinNombres={bailarinNombres}
+      />
 
       {/* Pagination */}
       {totalPages > 1 && (

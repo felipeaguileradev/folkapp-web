@@ -10,7 +10,9 @@ export interface Prenda {
   id: string;
   codigoIdentificador: string; // "{G}{C}-{NNN}"
   nombre: string; // max 100
-  cuadroId: string;
+  cuadroId: string; // cuadro principal (define el código)
+  /** Otros cuadros en los que también se usa la prenda (sin el principal) */
+  cuadrosAdicionales: string[];
   genero: Genero;
   categoria: Categoria;
   color: string | null; // max 50
@@ -33,6 +35,7 @@ export interface CreatePrendaDTO {
   codigoIdentificador: string;
   nombre: string;
   cuadroId: string;
+  cuadrosAdicionales?: string[];
   genero: Genero;
   categoria: Categoria;
   color?: string | null;
@@ -51,6 +54,7 @@ export interface CreatePrendaDTO {
 export interface UpdatePrendaDTO {
   nombre?: string;
   cuadroId?: string;
+  cuadrosAdicionales?: string[];
   genero?: Genero;
   categoria?: Categoria;
   color?: string | null;

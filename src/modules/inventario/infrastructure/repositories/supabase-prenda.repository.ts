@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Genero, Pagination, PaginatedResult } from "@/shared/types";
+import type {
+  EstadoPrenda,
+  Genero,
+  Pagination,
+  PaginatedResult,
+} from "@/shared/types";
 import type {
   Prenda,
   CreatePrendaDTO,
@@ -9,10 +14,28 @@ import type {
   PrendaRepository,
   PrendaFilters,
   InventarioSummaryItem,
+  EstadoCounts,
 } from "../../domain/ports";
 import { PrendaMapper } from "../mappers";
 import { getCuadroCode } from "../../domain/value-objects";
 import type { PrendaRow } from "../mappers";
+
+/**
+ * Filtro PostgREST: la prenda se usa en el cuadro (principal o adicional).
+ * Exportado para reutilizarlo en consultas que embeben `prendas`.
+ */
+export function filtroCuadroPrenda(cuadroId: string): string {
+  return `cuadro_id.eq.${cuadroId},cuadros_adicionales.cs.{${cuadroId}}`;
+}
+
+const ESTADOS: EstadoPrenda[] = [
+  "Disponible",
+  "En uso",
+  "En reparación",
+  "Faltante",
+  "Prestada",
+  "Dada de baja",
+];
 
 /**
  * Implementación del repositorio de prendas usando Supabase.
@@ -255,15 +278,42 @@ export class SupabasePrendaRepository implements PrendaRepository {
     }));
   }
 
+  async countByEstado(filters: PrendaFilters): Promise<EstadoCounts> {
+    // El conteo por estado ignora el filtro de estado: así se ve cuántas
+    // prendas hay en cada estado dentro del resto de filtros activos.
+    const { estado: _ignored, ...otherFilters } = filters;
+
+    const results = await Promise.all(
+      ESTADOS.map(async (estado) => {
+        let query = this.supabase
+          .from("prendas")
+          .select("id", { count: "exact", head: true })
+          .eq("estado", estado);
+        query = this.applyFilters(query, otherFilters);
+
+        const { count, error } = await query;
+        if (error) {
+          throw new Error(`Error counting prendas: ${error.message}`);
+        }
+        return [estado, count ?? 0] as const;
+      }),
+    );
+
+    return Object.fromEntries(results) as EstadoCounts;
+  }
+
   // --- Helpers privados ---
 
-  private applyFilters<T extends { eq: (column: string, value: string) => T }>(
-    query: T,
-    filters: PrendaFilters,
-  ): T {
+  private applyFilters<
+    T extends {
+      eq: (column: string, value: string) => T;
+      or: (filters: string) => T;
+    },
+  >(query: T, filters: PrendaFilters): T {
     let result = query;
     if (filters.cuadroId) {
-      result = result.eq("cuadro_id", filters.cuadroId);
+      // Prendas cuyo cuadro principal o alguno de sus adicionales es este
+      result = result.or(filtroCuadroPrenda(filters.cuadroId));
     }
     if (filters.genero) {
       result = result.eq("genero", filters.genero);

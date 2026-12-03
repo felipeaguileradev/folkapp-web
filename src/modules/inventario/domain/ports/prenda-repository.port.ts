@@ -42,4 +42,9 @@ export interface PrendaRepository {
   delete(id: string): Promise<void>;
   getNextSequentialNumber(genero: Genero, cuadro: string): Promise<number>;
   getSummary(): Promise<InventarioSummaryItem[]>;
+  /** Cuenta prendas por estado aplicando los filtros (se ignora filters.estado) */
+  countByEstado(filters: PrendaFilters): Promise<EstadoCounts>;
 }
+
+/** Cantidad de prendas por cada estado */
+export type EstadoCounts = Record<EstadoPrenda, number>;

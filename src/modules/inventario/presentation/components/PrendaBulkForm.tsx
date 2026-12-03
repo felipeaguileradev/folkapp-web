@@ -25,6 +25,7 @@ import {
   crearPrendasMasivoAction,
   type BulkItemOverride,
 } from "../../infrastructure/actions";
+import { CuadrosAdicionalesPicker } from "./CuadrosAdicionalesPicker";
 
 interface PrendaBulkFormProps {
   onSuccess: () => void;
@@ -64,6 +65,9 @@ export function PrendaBulkForm({ onSuccess, cuadros }: PrendaBulkFormProps) {
   // Base form state
   const [nombre, setNombre] = useState("");
   const [cuadroId, setCuadroId] = useState("");
+  const [cuadrosAdicionales, setCuadrosAdicionales] = useState<string[]>([]);
+  // El cuadro principal nunca cuenta como adicional
+  const adicionalesFinales = cuadrosAdicionales.filter((id) => id !== cuadroId);
   const [genero, setGenero] = useState<Genero | "">("");
   const [categoria, setCategoria] = useState<Categoria | "">("");
   const [estado, setEstado] = useState<EstadoPrenda>("Disponible");
@@ -144,6 +148,7 @@ export function PrendaBulkForm({ onSuccess, cuadros }: PrendaBulkFormProps) {
       const baseData = {
         nombre,
         cuadroId,
+        cuadrosAdicionales: adicionalesFinales,
         genero: genero as Genero,
         categoria: categoria as Categoria,
         estado,
@@ -304,6 +309,13 @@ export function PrendaBulkForm({ onSuccess, cuadros }: PrendaBulkFormProps) {
           </Select>
         </div>
       </div>
+
+      <CuadrosAdicionalesPicker
+        cuadros={cuadros}
+        cuadroPrincipalId={cuadroId}
+        value={adicionalesFinales}
+        onChange={setCuadrosAdicionales}
+      />
 
       {/* Categoría y Estado */}
       <div className="grid gap-4 sm:grid-cols-2">

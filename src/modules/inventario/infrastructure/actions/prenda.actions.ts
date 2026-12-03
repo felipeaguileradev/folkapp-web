@@ -304,6 +304,7 @@ export interface PrendaDisponibleOption {
   codigoIdentificador: string;
   categoria: string;
   cuadroId: string;
+  cuadrosAdicionales: string[];
   color: string | null;
   tallaONumero: string | null;
   identificadorFisico: string | null;
@@ -323,7 +324,7 @@ export async function obtenerPrendasDisponiblesAction(
   const { data, error } = await supabase
     .from("prendas")
     .select(
-      "id, nombre, codigo_identificador, categoria, cuadro_id, color, talla_o_numero, identificador_fisico, propietario",
+      "id, nombre, codigo_identificador, categoria, cuadro_id, cuadros_adicionales, color, talla_o_numero, identificador_fisico, propietario",
     )
     .eq("estado", "Disponible")
     .in("genero", [genero, "Unisex"])
@@ -339,6 +340,7 @@ export async function obtenerPrendasDisponiblesAction(
     codigoIdentificador: row.codigo_identificador,
     categoria: row.categoria,
     cuadroId: row.cuadro_id,
+    cuadrosAdicionales: row.cuadros_adicionales ?? [],
     color: row.color,
     tallaONumero: row.talla_o_numero,
     identificadorFisico: row.identificador_fisico,

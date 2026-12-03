@@ -40,6 +40,10 @@ import {
 import { toast } from "@/shared/hooks/useToast";
 import type { Bailarin } from "../../domain";
 import type { Prenda } from "@/modules/inventario/domain/entities";
+import {
+  cuadroParaAgrupar,
+  cuadrosDePrenda,
+} from "@/modules/inventario/domain/rules";
 import { toggleActivoAction } from "../../infrastructure/actions";
 import { BailarinFormDialog } from "./BailarinFormDialog";
 import { TallasSection } from "./TallasSection";
@@ -245,7 +249,10 @@ export function BailarinProfile({
         ];
         const prendasPorCuadro: Record<string, Prenda[]> = {};
         for (const prenda of prendasAsignadas ?? []) {
-          const cuadroNombre = cuadrosMap[prenda.cuadroId] ?? "Sin cuadro";
+          // Prendas de varios cuadros: bajo el cuadro que baila el bailarín
+          const cuadroNombre =
+            cuadrosMap[cuadroParaAgrupar(prenda, bailarin.cuadrosActivos)] ??
+            "Sin cuadro";
           if (!prendasPorCuadro[cuadroNombre]) {
             prendasPorCuadro[cuadroNombre] = [];
           }
@@ -481,9 +488,15 @@ export function BailarinProfile({
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">
-                    Cuadro
+                    {detallePrenda.cuadrosAdicionales.length > 0
+                      ? "Cuadros"
+                      : "Cuadro"}
                   </p>
-                  <p>{cuadrosMap[detallePrenda.cuadroId] ?? "—"}</p>
+                  <p>
+                    {cuadrosDePrenda(detallePrenda)
+                      .map((id) => cuadrosMap[id] ?? "—")
+                      .join(", ")}
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">

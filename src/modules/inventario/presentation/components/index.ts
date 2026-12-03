@@ -7,3 +7,4 @@ export { PrendaCard } from "./PrendaCard";
 export { PrendaForm } from "./PrendaForm";
 export { PrendaFormDialog } from "./PrendaFormDialog";
 export { ImageUploader } from "./ImageUploader";
+export { EstadoCountsBar } from "./EstadoCountsBar";

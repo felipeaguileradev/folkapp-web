@@ -273,6 +273,8 @@ export function AsignarPrendaBailarinDialog({
                           </Badge>
                           <Badge variant="outline" className="text-xs">
                             {cuadrosMap[prenda.cuadroId] ?? "—"}
+                            {prenda.cuadrosAdicionales.length > 0 &&
+                              ` +${prenda.cuadrosAdicionales.length}`}
                           </Badge>
                         </div>
                       </button>

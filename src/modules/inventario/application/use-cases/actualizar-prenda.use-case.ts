@@ -6,6 +6,7 @@ import {
 } from "@/shared/lib/validations/prenda.schema";
 import type { Prenda } from "../../domain/entities";
 import type { PrendaRepository } from "../../domain/ports";
+import { normalizarCuadrosAdicionales } from "../../domain/rules";
 
 export interface ActualizarPrendaDeps {
   prendaRepository: PrendaRepository;
@@ -51,7 +52,23 @@ export async function actualizarPrenda(
       };
     }
 
-    const prenda = await prendaRepository.update(id, parsed.data);
+    // El cuadro principal nunca queda repetido entre los adicionales
+    const updateData = { ...parsed.data };
+    const principal = updateData.cuadroId ?? existing.cuadroId;
+    if (updateData.cuadrosAdicionales !== undefined) {
+      updateData.cuadrosAdicionales = normalizarCuadrosAdicionales(
+        principal,
+        updateData.cuadrosAdicionales,
+      );
+    } else if (existing.cuadrosAdicionales.includes(principal)) {
+      // Se movió el principal a uno que era adicional
+      updateData.cuadrosAdicionales = normalizarCuadrosAdicionales(
+        principal,
+        existing.cuadrosAdicionales,
+      );
+    }
+
+    const prenda = await prendaRepository.update(id, updateData);
     return { success: true, data: prenda };
   } catch {
     return { success: false, error: "Error al actualizar la prenda" };

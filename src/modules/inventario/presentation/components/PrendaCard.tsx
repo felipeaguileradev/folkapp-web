@@ -13,6 +13,7 @@ import {
   MapPin,
   Tag,
   User,
+  Layers,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/button";
@@ -37,10 +38,10 @@ import {
 } from "@/shared/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import type { Prenda } from "../../domain/entities";
-import type { EstadoPrenda } from "@/shared/types";
 import { toast } from "@/shared/hooks/useToast";
 import { eliminarPrendaAction } from "../../infrastructure/actions";
 import { PrendaFormDialog } from "./PrendaFormDialog";
+import { ESTADO_STYLES } from "./estado-styles";
 import { TraspasoDialog } from "@/modules/movimientos/presentation/components";
 import type { Cuadro } from "@/modules/cuadros/domain/entities";
 
@@ -50,21 +51,15 @@ interface PrendaCardProps {
   bailarinNombre: string | null;
 }
 
-const ESTADO_STYLES: Record<EstadoPrenda, string> = {
-  Disponible: "bg-green-100 text-green-800 border-green-200",
-  "En uso": "bg-blue-100 text-blue-800 border-blue-200",
-  "En reparación": "bg-yellow-100 text-yellow-800 border-yellow-200",
-  Faltante: "bg-red-100 text-red-800 border-red-200",
-  Prestada: "bg-purple-100 text-purple-800 border-purple-200",
-  "Dada de baja": "bg-gray-100 text-gray-800 border-gray-200",
-};
-
 export function PrendaCard({
   prenda,
   cuadros,
   bailarinNombre,
 }: PrendaCardProps) {
   const router = useRouter();
+  const nombreCuadro = (id: string) =>
+    cuadros.find((c) => c.id === id)?.nombre ?? "—";
+  const otrosCuadros = prenda.cuadrosAdicionales.map(nombreCuadro);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDuplicateOpen, setIsDuplicateOpen] = useState(false);
   const [isTraspasoOpen, setIsTraspasoOpen] = useState(false);
@@ -189,6 +184,20 @@ export function PrendaCard({
             <Separator />
 
             <div className="grid gap-4 sm:grid-cols-2">
+              <DetailItem
+                icon={<Layers className="h-4 w-4" />}
+                label="Cuadro"
+                value={nombreCuadro(prenda.cuadroId)}
+              />
+              <DetailItem
+                icon={<Layers className="h-4 w-4" />}
+                label="También se usa en"
+                value={
+                  otrosCuadros.length > 0
+                    ? otrosCuadros.join(", ")
+                    : "Solo en su cuadro"
+                }
+              />
               <DetailItem
                 icon={<Tag className="h-4 w-4" />}
                 label="Propietario"
