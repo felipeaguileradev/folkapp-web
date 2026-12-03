@@ -27,18 +27,25 @@ function toRow(d: CreatePropuestaData) {
   };
 }
 
-async function getBailarinIdActual(): Promise<string | null> {
+async function getBailarinActual(): Promise<{
+  id: string;
+  genero: string | null;
+} | null> {
   const current = await getCurrentUser();
   if (!current || current.role !== "bailarin") return null;
 
   const supabase = createClient();
   const { data } = await supabase
     .from("bailarines")
-    .select("id")
+    .select("id, genero")
     .eq("user_id", current.user.id)
     .maybeSingle();
 
-  return data?.id ?? null;
+  return data ? { id: data.id, genero: data.genero ?? null } : null;
+}
+
+async function getBailarinIdActual(): Promise<string | null> {
+  return (await getBailarinActual())?.id ?? null;
 }
 
 export async function crearPropuestaAction(
@@ -108,12 +115,14 @@ export async function actualizarPropuestaAction(
     .eq("id", id)
     .eq("bailarin_id", bailarinId)
     .in("estado_revision", ["pendiente", "rechazada"])
+    // Las elegidas del inventario no se editan (sus datos son los de la prenda)
+    .is("prenda_existente_id", null)
     .select("id");
 
   if (error || !data?.length) {
     return {
       success: false,
-      error: "Esta prenda ya fue aprobada y no se puede editar",
+      error: "Esta prenda no se puede editar",
     };
   }
 
@@ -147,4 +156,159 @@ export async function eliminarPropuestaAction(
 
   revalidatePath(BAILARIN_HOME);
   return { success: true, data: undefined };
+}
+
+/** Prenda del inventario tal como la ve el bailarín al elegir */
+export interface CatalogoPrenda {
+  id: string;
+  codigo: string;
+  nombre: string;
+  cuadroId: string;
+  genero: string;
+  categoria: string;
+  color: string | null;
+  talla: string | null;
+  identificadorFisico: string | null;
+  estado: string;
+  /** Ya está asignada a este bailarín */
+  esMia: boolean;
+  /** Ya la anotó y está pendiente de revisión */
+  yaAnotada: boolean;
+}
+
+interface CatalogoRow {
+  id: string;
+  codigo_identificador: string;
+  nombre: string;
+  cuadro_id: string;
+  genero: string;
+  categoria: string;
+  color: string | null;
+  talla_o_numero: string | null;
+  identificador_fisico: string | null;
+  propietario: string;
+  estado: string;
+  es_mia: boolean;
+}
+
+async function idsAnotadosPendientes(bailarinId: string): Promise<Set<string>> {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("prendas_propuestas")
+    .select("prenda_existente_id")
+    .eq("bailarin_id", bailarinId)
+    .eq("estado_revision", "pendiente")
+    .not("prenda_existente_id", "is", null);
+  return new Set((data ?? []).map((r) => r.prenda_existente_id as string));
+}
+
+/** Inventario del ballet para que el bailarín elija las prendas que tiene */
+export async function obtenerCatalogoAction(): Promise<
+  Result<CatalogoPrenda[], string>
+> {
+  const bailarin = await getBailarinActual();
+  if (!bailarin) return { success: false, error: "No autorizado" };
+
+  const supabase = createClient();
+  const [{ data, error }, anotadas] = await Promise.all([
+    supabase.rpc("catalogo_prendas_portal"),
+    idsAnotadosPendientes(bailarin.id),
+  ]);
+
+  if (error) {
+    return { success: false, error: "No se pudo cargar el inventario" };
+  }
+
+  // Solo prendas de su género (y unisex); sin género asignado, todas
+  const delGenero = (r: CatalogoRow) =>
+    !bailarin.genero || r.genero === bailarin.genero || r.genero === "Unisex";
+
+  return {
+    success: true,
+    data: ((data ?? []) as CatalogoRow[]).filter(delGenero).map((r) => ({
+      id: r.id,
+      codigo: r.codigo_identificador,
+      nombre: r.nombre,
+      cuadroId: r.cuadro_id,
+      genero: r.genero,
+      categoria: r.categoria,
+      color: r.color,
+      talla: r.talla_o_numero,
+      identificadorFisico: r.identificador_fisico,
+      estado: r.estado,
+      esMia: r.es_mia,
+      yaAnotada: anotadas.has(r.id),
+    })),
+  };
+}
+
+const MAX_SELECCION = 50;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Anota prendas existentes del inventario como "las tengo yo".
+ * Quedan pendientes de revisión; se omiten las que ya tiene asignadas
+ * o ya anotó.
+ */
+export async function elegirPrendasInventarioAction(
+  prendaIds: string[],
+): Promise<Result<{ agregadas: number; omitidas: number }, string>> {
+  const ids = Array.from(new Set(prendaIds)).filter((id) => UUID_RE.test(id));
+  if (ids.length === 0) {
+    return { success: false, error: "Selecciona al menos una prenda" };
+  }
+  if (ids.length > MAX_SELECCION) {
+    return {
+      success: false,
+      error: `Puedes agregar hasta ${MAX_SELECCION} prendas a la vez`,
+    };
+  }
+
+  const bailarinId = await getBailarinIdActual();
+  if (!bailarinId) return { success: false, error: "No autorizado" };
+
+  const supabase = createClient();
+  const [{ data, error }, anotadas] = await Promise.all([
+    supabase.rpc("catalogo_prendas_portal", { p_ids: ids }),
+    idsAnotadosPendientes(bailarinId),
+  ]);
+  if (error) {
+    return { success: false, error: "No se pudo cargar el inventario" };
+  }
+
+  const elegibles = ((data ?? []) as CatalogoRow[]).filter(
+    (r) => !r.es_mia && !anotadas.has(r.id),
+  );
+
+  if (elegibles.length > 0) {
+    const { error: insertError } = await supabase
+      .from("prendas_propuestas")
+      .insert(
+        elegibles.map((r) => ({
+          bailarin_id: bailarinId,
+          prenda_existente_id: r.id,
+          nombre: r.nombre,
+          cuadro_id: r.cuadro_id,
+          genero: r.genero,
+          categoria: r.categoria,
+          propietario: r.propietario,
+          color: r.color,
+          talla_o_numero: r.talla_o_numero,
+        })),
+      );
+
+    if (insertError) {
+      return { success: false, error: "No se pudieron agregar las prendas" };
+    }
+  }
+
+  revalidatePath(BAILARIN_HOME);
+  return {
+    success: true,
+    data: {
+      agregadas: elegibles.length,
+      omitidas: ids.length - elegibles.length,
+    },
+  };
 }

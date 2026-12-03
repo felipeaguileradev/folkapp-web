@@ -14,6 +14,7 @@ import {
   propuestaDetalleToDomain,
   type PropuestaDetalleRow,
 } from "../propuesta.mapper";
+import type { PropuestaConDetalle } from "../../domain/propuesta.entity";
 
 type CuadroName = string;
 
@@ -23,9 +24,104 @@ function revalidar() {
   revalidatePath(BAILARIN_HOME);
 }
 
+type SupabaseServer = ReturnType<typeof createClient>;
+
+/** Prenda nueva: se crea en el inventario asignada al bailarín ("En uso") */
+async function crearPrendaNueva(
+  supabase: SupabaseServer,
+  propuesta: PropuestaConDetalle,
+): Promise<Result<string, string>> {
+  const result = await crearPrenda(
+    { prendaRepository: new SupabasePrendaRepository(supabase) },
+    {
+      cuadroName: propuesta.cuadroNombre as CuadroName,
+      data: {
+        nombre: propuesta.nombre,
+        cuadroId: propuesta.cuadroId,
+        genero: propuesta.genero,
+        categoria: propuesta.categoria,
+        propietario: propuesta.propietario,
+        propietarioNombre:
+          propuesta.propietario === "Personal"
+            ? propuesta.bailarinNombre
+            : null,
+        bailarinActualId: propuesta.bailarinId,
+        estado: "En uso",
+        color: propuesta.color,
+        tallaONumero: propuesta.tallaONumero,
+        comentarios: propuesta.comentarios,
+        fechaIngreso: new Date(),
+      },
+    },
+  );
+  return result.success
+    ? { success: true, data: result.data.id }
+    : { success: false, error: result.error };
+}
+
+const OBSERVACION_PORTAL = "Declarada por el bailarín en el portal";
+
 /**
- * Aprueba una propuesta: crea la prenda en el inventario asignada al
- * bailarín ("En uso") y marca la propuesta como aprobada.
+ * Prenda existente: se asigna al bailarín con un movimiento (queda en el
+ * historial). Si la tenía otro bailarín, se registra un traspaso.
+ */
+async function asignarPrendaExistente(
+  supabase: SupabaseServer,
+  propuesta: PropuestaConDetalle,
+  adminId: string,
+): Promise<Result<string, string>> {
+  const prendaId = propuesta.prendaExistenteId as string;
+  const { data: prenda, error } = await supabase
+    .from("prendas")
+    .select("id, estado, bailarin_actual")
+    .eq("id", prendaId)
+    .maybeSingle();
+
+  if (error || !prenda) {
+    return { success: false, error: "La prenda ya no existe en el inventario" };
+  }
+
+  if (prenda.bailarin_actual === propuesta.bailarinId) {
+    return { success: true, data: prenda.id };
+  }
+
+  let rpcError: { message: string } | null = null;
+  if (prenda.bailarin_actual) {
+    ({ error: rpcError } = await supabase.rpc("traspasar_prenda", {
+      p_prenda_id: prenda.id,
+      p_bailarin_origen_id: prenda.bailarin_actual,
+      p_bailarin_destino_id: propuesta.bailarinId,
+      p_registrado_por: adminId,
+      p_observacion: OBSERVACION_PORTAL,
+    }));
+  } else if (prenda.estado === "Disponible") {
+    ({ error: rpcError } = await supabase.rpc("asignar_prenda", {
+      p_prenda_id: prenda.id,
+      p_bailarin_id: propuesta.bailarinId,
+      p_tipo: "Asignación",
+      p_registrado_por: adminId,
+      p_observacion: OBSERVACION_PORTAL,
+      p_fecha_devolucion_esperada: null,
+    }));
+  } else {
+    return {
+      success: false,
+      error: `La prenda está "${prenda.estado}". Cámbiala a Disponible antes de aprobar.`,
+    };
+  }
+
+  if (rpcError) {
+    return {
+      success: false,
+      error: `No se pudo asignar la prenda: ${rpcError.message}`,
+    };
+  }
+  return { success: true, data: prenda.id };
+}
+
+/**
+ * Aprueba una propuesta. Si es una prenda nueva, la crea en el inventario;
+ * si es una prenda existente, se la asigna al bailarín.
  */
 export async function aprobarPropuestaAction(
   id: string,
@@ -60,29 +156,9 @@ export async function aprobarPropuestaAction(
 
   const propuesta = propuestaDetalleToDomain(claimed as PropuestaDetalleRow);
 
-  const result = await crearPrenda(
-    { prendaRepository: new SupabasePrendaRepository(supabase) },
-    {
-      cuadroName: propuesta.cuadroNombre as CuadroName,
-      data: {
-        nombre: propuesta.nombre,
-        cuadroId: propuesta.cuadroId,
-        genero: propuesta.genero,
-        categoria: propuesta.categoria,
-        propietario: propuesta.propietario,
-        propietarioNombre:
-          propuesta.propietario === "Personal"
-            ? propuesta.bailarinNombre
-            : null,
-        bailarinActualId: propuesta.bailarinId,
-        estado: "En uso",
-        color: propuesta.color,
-        tallaONumero: propuesta.tallaONumero,
-        comentarios: propuesta.comentarios,
-        fechaIngreso: new Date(),
-      },
-    },
-  );
+  const result = propuesta.prendaExistenteId
+    ? await asignarPrendaExistente(supabase, propuesta, admin.user.id)
+    : await crearPrendaNueva(supabase, propuesta);
 
   if (!result.success) {
     // Devolver a pendiente para poder reintentar
@@ -99,7 +175,7 @@ export async function aprobarPropuestaAction(
 
   await supabase
     .from("prendas_propuestas")
-    .update({ prenda_id: result.data.id })
+    .update({ prenda_id: result.data })
     .eq("id", id);
 
   revalidar();

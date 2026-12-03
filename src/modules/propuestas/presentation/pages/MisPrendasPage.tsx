@@ -5,6 +5,7 @@ import { logoutAction } from "@/modules/auth/presentation/actions";
 import { Button } from "@/shared/components/ui/button";
 import type { GeneroBailarin } from "@/shared/types";
 import {
+  PROPUESTA_PORTAL_SELECT,
   propuestaToDomain,
   type PropuestaRow,
 } from "../../infrastructure/propuesta.mapper";
@@ -57,7 +58,7 @@ export async function MisPrendasPage() {
       .order("nombre"),
     supabase
       .from("prendas_propuestas")
-      .select("*")
+      .select(PROPUESTA_PORTAL_SELECT)
       .eq("bailarin_id", bailarin.id)
       .order("created_at", { ascending: false }),
   ]);

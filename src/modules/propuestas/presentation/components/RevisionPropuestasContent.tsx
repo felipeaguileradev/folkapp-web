@@ -70,7 +70,12 @@ export function RevisionPropuestasContent({
     setProcesandoId(p.id);
     const result = await aprobarPropuestaAction(p.id);
     setProcesandoId(null);
-    notificar(result, `"${p.nombre}" agregada al inventario`);
+    notificar(
+      result,
+      p.prendaExistenteId
+        ? `"${p.nombre}" asignada a ${p.bailarinNombre}`
+        : `"${p.nombre}" agregada al inventario`,
+    );
   };
 
   const confirmarRechazo = async () => {
@@ -160,11 +165,20 @@ export function RevisionPropuestasContent({
                           <p className="font-medium">{p.nombre}</p>
                           <Badge variant="outline">{p.cuadroNombre}</Badge>
                           <Badge variant="secondary">{p.categoria}</Badge>
-                          <Badge variant="outline">
-                            {p.propietario === "Personal"
-                              ? "Personal"
-                              : "Ballet"}
-                          </Badge>
+                          {p.prendaExistenteId ? (
+                            <Badge>
+                              Del inventario
+                              {p.prendaExistente &&
+                                ` · ${p.prendaExistente.codigo}`}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline">
+                              Nueva ·{" "}
+                              {p.propietario === "Personal"
+                                ? "Personal"
+                                : "Ballet"}
+                            </Badge>
+                          )}
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {p.genero}
@@ -176,6 +190,7 @@ export function RevisionPropuestasContent({
                         {p.comentarios && (
                           <p className="text-xs">{p.comentarios}</p>
                         )}
+                        <AvisoPrendaExistente propuesta={p} />
                       </div>
                       {isAdmin && (
                         <div className="flex gap-2 shrink-0">
@@ -197,7 +212,11 @@ export function RevisionPropuestasContent({
                             onClick={() => aprobar(p)}
                           >
                             <Check className="h-4 w-4 mr-1" />
-                            {procesandoId === p.id ? "Aprobando..." : "Aprobar"}
+                            {procesandoId === p.id
+                              ? "Aprobando..."
+                              : p.prendaExistenteId
+                                ? "Asignar"
+                                : "Aprobar"}
                           </Button>
                         </div>
                       )}
@@ -307,5 +326,51 @@ function HistorialRevisadas({
         </p>
       )}
     </div>
+  );
+}
+
+/** Estado actual de la prenda elegida del inventario y qué pasará al aprobar */
+function AvisoPrendaExistente({
+  propuesta: p,
+}: {
+  propuesta: PropuestaConDetalle;
+}) {
+  if (!p.prendaExistenteId) return null;
+  const prenda = p.prendaExistente;
+
+  if (!prenda) {
+    return (
+      <p className="text-xs text-destructive">
+        La prenda ya no existe en el inventario.
+      </p>
+    );
+  }
+  if (prenda.bailarinActualId === p.bailarinId) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Ya está asignada a este bailarín.
+      </p>
+    );
+  }
+  if (prenda.bailarinActualId) {
+    return (
+      <p className="text-xs text-amber-700">
+        Hoy la tiene {prenda.bailarinActualNombre ?? "otro bailarín"}: al
+        asignar se registrará un traspaso.
+      </p>
+    );
+  }
+  if (prenda.estado !== "Disponible") {
+    return (
+      <p className="text-xs text-destructive">
+        Está &ldquo;{prenda.estado}&rdquo;: cámbiala a Disponible para poder
+        asignarla.
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-muted-foreground">
+      Disponible en el inventario.
+    </p>
   );
 }

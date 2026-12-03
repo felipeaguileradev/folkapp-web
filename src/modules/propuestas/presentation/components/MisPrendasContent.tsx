@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Pencil, Plus, Shirt, Trash2 } from "lucide-react";
+import { LogOut, PackageSearch, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import {
@@ -17,6 +17,7 @@ import { logoutAction } from "@/modules/auth/presentation/actions";
 import type { Propuesta } from "../../domain/propuesta.entity";
 import { eliminarPropuestaAction } from "../../infrastructure/actions/portal.actions";
 import { PropuestaFormDialog } from "./PropuestaFormDialog";
+import { ElegirInventarioDialog } from "./ElegirInventarioDialog";
 
 export interface PrendaAsignadaResumen {
   id: string;
@@ -35,6 +36,94 @@ interface MisPrendasContentProps {
   propuestas: Propuesta[];
 }
 
+const CATEGORIA_ORDER = [
+  "Tocado",
+  "Ropa superior",
+  "Ropa inferior",
+  "Calzado",
+  "Accesorio",
+  "Joyería",
+];
+
+/** Elemento de la lista de un cuadro: prenda del inventario o anotación */
+type Item =
+  | {
+      tipo: "inventario";
+      categoria: string;
+      nombre: string;
+      prenda: PrendaAsignadaResumen;
+    }
+  | {
+      tipo: "anotacion";
+      categoria: string;
+      nombre: string;
+      propuesta: Propuesta;
+    };
+
+interface GrupoCuadro {
+  cuadroId: string;
+  nombre: string;
+  items: Item[];
+  registradas: number;
+  pendientes: number;
+  rechazadas: number;
+}
+
+function ordenarItems(a: Item, b: Item): number {
+  const cat =
+    CATEGORIA_ORDER.indexOf(a.categoria) - CATEGORIA_ORDER.indexOf(b.categoria);
+  return cat !== 0 ? cat : a.nombre.localeCompare(b.nombre, "es");
+}
+
+function agruparPorCuadro(
+  cuadros: { id: string; nombre: string }[],
+  prendas: PrendaAsignadaResumen[],
+  anotaciones: Propuesta[],
+): GrupoCuadro[] {
+  const grupos = new Map<string, GrupoCuadro>();
+  const grupo = (cuadroId: string) => {
+    let g = grupos.get(cuadroId);
+    if (!g) {
+      g = {
+        cuadroId,
+        nombre: cuadros.find((c) => c.id === cuadroId)?.nombre ?? "Sin cuadro",
+        items: [],
+        registradas: 0,
+        pendientes: 0,
+        rechazadas: 0,
+      };
+      grupos.set(cuadroId, g);
+    }
+    return g;
+  };
+
+  for (const prenda of prendas) {
+    const g = grupo(prenda.cuadroId);
+    g.items.push({
+      tipo: "inventario",
+      categoria: prenda.categoria,
+      nombre: prenda.nombre,
+      prenda,
+    });
+    g.registradas++;
+  }
+  for (const propuesta of anotaciones) {
+    const g = grupo(propuesta.cuadroId);
+    g.items.push({
+      tipo: "anotacion",
+      categoria: propuesta.categoria,
+      nombre: propuesta.nombre,
+      propuesta,
+    });
+    if (propuesta.estadoRevision === "pendiente") g.pendientes++;
+    else g.rechazadas++;
+  }
+
+  return Array.from(grupos.values())
+    .map((g) => ({ ...g, items: g.items.sort(ordenarItems) }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
 export function MisPrendasContent({
   nombreBailarin,
   genero,
@@ -46,10 +135,10 @@ export function MisPrendasContent({
   const [isFormOpen, setIsFormOpen] = useState(false);
   // Anotación en edición (null = formulario de nueva prenda)
   const [editando, setEditando] = useState<Propuesta | null>(null);
+  // Cuadro preseleccionado al anotar desde la tarjeta de un cuadro
+  const [cuadroInicial, setCuadroInicial] = useState("");
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
-
-  const cuadroNombre = (id: string) =>
-    cuadros.find((c) => c.id === id)?.nombre ?? "—";
+  const [isInventarioOpen, setIsInventarioOpen] = useState(false);
 
   const handleLogout = async () => {
     await logoutAction();
@@ -72,144 +161,283 @@ export function MisPrendasContent({
     }
   };
 
-  // Las aprobadas ya aparecen en "Registradas en el inventario"
-  const registros = propuestas.filter((p) => p.estadoRevision !== "aprobada");
+  const abrirNueva = (cuadroId = "") => {
+    setEditando(null);
+    setCuadroInicial(cuadroId);
+    setIsFormOpen(true);
+  };
+
+  const abrirInventario = (cuadroId = "") => {
+    setCuadroInicial(cuadroId);
+    setIsInventarioOpen(true);
+  };
+
+  const abrirEdicion = (propuesta: Propuesta) => {
+    setEditando(propuesta);
+    setIsFormOpen(true);
+  };
+
+  // Las aprobadas ya aparecen como prendas del inventario
+  const anotaciones = propuestas.filter((p) => p.estadoRevision !== "aprobada");
+  const grupos = agruparPorCuadro(cuadros, prendasAsignadas, anotaciones);
+  const totalPendientes = anotaciones.filter(
+    (p) => p.estadoRevision === "pendiente",
+  ).length;
 
   return (
     <div className="space-y-6">
-      <header className="flex items-start justify-between gap-4">
-        <div>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <p className="text-sm text-muted-foreground">Hola,</p>
-          <h1 className="text-2xl font-bold leading-tight">{nombreBailarin}</h1>
+          <h1 className="text-2xl font-bold leading-tight sm:text-3xl">
+            {nombreBailarin}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {prendasAsignadas.length} en el inventario · {totalPendientes}{" "}
+            {totalPendientes === 1 ? "pendiente" : "pendientes"} de revisión
+          </p>
         </div>
-        <Button variant="ghost" size="sm" onClick={handleLogout}>
-          <LogOut className="h-4 w-4 mr-1" />
-          Salir
-        </Button>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <Button
+            className="flex-1 sm:flex-none"
+            size="lg"
+            onClick={() => abrirInventario()}
+          >
+            <PackageSearch className="h-4 w-4 mr-1" />
+            Elegir del inventario
+          </Button>
+          <Button
+            className="flex-1 sm:flex-none"
+            variant="outline"
+            size="lg"
+            onClick={() => abrirNueva()}
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Prenda nueva
+          </Button>
+          <Button variant="ghost" size="lg" onClick={handleLogout}>
+            <LogOut className="h-4 w-4 mr-1" />
+            Salir
+          </Button>
+        </div>
       </header>
 
-      <Button
-        className="w-full sm:w-auto"
-        size="lg"
-        onClick={() => {
-          setEditando(null);
-          setIsFormOpen(true);
-        }}
-      >
-        <Plus className="h-4 w-4 mr-1" />
-        Anotar prenda
-      </Button>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            Mis anotaciones ({registros.length})
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {registros.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-2">
-              Todavía no anotas prendas. Usa &ldquo;Anotar prenda&rdquo; para
-              agregar las que tienes.
+      {grupos.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <p className="text-sm text-muted-foreground">
+              Todavía no tienes prendas. Usa &ldquo;Elegir del inventario&rdquo;
+              para marcar las del ballet que tienes, o &ldquo;Prenda
+              nueva&rdquo; si no está en el inventario.
             </p>
-          ) : (
-            registros.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{p.nombre}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {cuadroNombre(p.cuadroId)} · {p.categoria}
-                    {p.tallaONumero && ` · Talla ${p.tallaONumero}`}
-                    {" · "}
-                    {p.propietario === "Personal" ? "Mía" : "Del ballet"}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {grupos.map((g) => (
+            <Card key={g.cuadroId}>
+              <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+                <div className="min-w-0">
+                  <CardTitle className="text-lg">{g.nombre}</CardTitle>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {[
+                      g.registradas > 0 && `${g.registradas} en inventario`,
+                      g.pendientes > 0 &&
+                        `${g.pendientes} ${g.pendientes === 1 ? "pendiente" : "pendientes"}`,
+                      g.rechazadas > 0 &&
+                        `${g.rechazadas} ${g.rechazadas === 1 ? "rechazada" : "rechazadas"}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
-                  {p.estadoRevision === "rechazada" && p.motivoRechazo && (
-                    <p className="text-xs text-destructive mt-1">
-                      {p.motivoRechazo}
-                    </p>
-                  )}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {p.estadoRevision === "pendiente" ? (
-                    <Badge variant="secondary">Pendiente</Badge>
-                  ) : (
-                    <Badge variant="destructive">Rechazada</Badge>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => {
-                      setEditando(p);
-                      setIsFormOpen(true);
-                    }}
-                    aria-label={`Editar ${p.nombre}`}
-                    title={
-                      p.estadoRevision === "rechazada"
-                        ? "Corregir y reenviar"
-                        : "Editar"
-                    }
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => handleEliminar(p.id)}
-                    disabled={eliminandoId === p.id}
-                    aria-label={`Eliminar ${p.nombre}`}
-                    title="Eliminar"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => abrirInventario(g.cuadroId)}
+                  aria-label={`Agregar prenda de ${g.nombre}`}
+                >
+                  <Plus className="h-4 w-4" />
+                  Agregar
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {(() => {
+                  const esPendiente = (item: Item) =>
+                    item.tipo === "anotacion" &&
+                    item.propuesta.estadoRevision === "pendiente";
+                  const pendientes = g.items.filter(esPendiente);
+                  const resto = g.items.filter((item) => !esPendiente(item));
+                  const renderItem = (item: Item) =>
+                    item.tipo === "inventario" ? (
+                      <div
+                        key={`i-${item.prenda.id}`}
+                        className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium">
+                            {item.prenda.nombre}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {item.prenda.categoria}
+                            {item.prenda.talla &&
+                              ` · Talla ${item.prenda.talla}`}
+                            {" · "}
+                            <span className="font-mono">
+                              {item.prenda.codigo}
+                            </span>
+                          </p>
+                        </div>
+                        <Badge variant="outline" className="shrink-0">
+                          En inventario
+                        </Badge>
+                      </div>
+                    ) : (
+                      <AnotacionItem
+                        key={`a-${item.propuesta.id}`}
+                        propuesta={item.propuesta}
+                        eliminando={eliminandoId === item.propuesta.id}
+                        onEditar={() => abrirEdicion(item.propuesta)}
+                        onEliminar={() => handleEliminar(item.propuesta.id)}
+                      />
+                    );
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Shirt className="h-4 w-4" />
-            Registradas en el inventario ({prendasAsignadas.length})
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {prendasAsignadas.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-2">
-              No tienes prendas registradas a tu nombre.
-            </p>
-          ) : (
-            prendasAsignadas.map((p) => (
-              <div key={p.id} className="rounded-lg border px-3 py-2">
-                <p className="text-sm font-medium">{p.nombre}</p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-mono">{p.codigo}</span> ·{" "}
-                  {cuadroNombre(p.cuadroId)} · {p.categoria}
-                  {p.talla && ` · Talla ${p.talla}`}
-                </p>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+                  return (
+                    <>
+                      {pendientes.length > 0 && (
+                        <section className="space-y-2">
+                          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Pendientes de revisión ({pendientes.length})
+                          </h3>
+                          {pendientes.map(renderItem)}
+                        </section>
+                      )}
+                      {resto.length > 0 && (
+                        <section
+                          className={
+                            pendientes.length > 0
+                              ? "space-y-2 border-t pt-4"
+                              : "space-y-2"
+                          }
+                        >
+                          {resto.map(renderItem)}
+                        </section>
+                      )}
+                    </>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <PropuestaFormDialog
-        // Remontar al cambiar de anotación para precargar sus datos
-        key={editando?.id ?? "nueva"}
+        // Remontar al cambiar de anotación/cuadro para precargar sus datos
+        key={editando?.id ?? `nueva-${cuadroInicial}`}
         propuesta={editando}
+        cuadroIdInicial={cuadroInicial}
         open={isFormOpen}
         onOpenChange={setIsFormOpen}
         cuadros={cuadros}
         generoPorDefecto={genero}
         onSaved={() => router.refresh()}
       />
+
+      <ElegirInventarioDialog
+        key={`inventario-${cuadroInicial}`}
+        open={isInventarioOpen}
+        onOpenChange={setIsInventarioOpen}
+        cuadros={cuadros}
+        cuadroIdInicial={cuadroInicial}
+        onSaved={() => router.refresh()}
+        onAnotarNueva={(cuadroId) => {
+          setIsInventarioOpen(false);
+          abrirNueva(cuadroId);
+        }}
+      />
+    </div>
+  );
+}
+
+function AnotacionItem({
+  propuesta: p,
+  eliminando,
+  onEditar,
+  onEliminar,
+}: {
+  propuesta: Propuesta;
+  eliminando: boolean;
+  onEditar: () => void;
+  onEliminar: () => void;
+}) {
+  const rechazada = p.estadoRevision === "rechazada";
+  const delInventario = p.prendaExistenteId !== null;
+
+  return (
+    <div
+      className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 ${
+        rechazada ? "border-destructive/40 bg-destructive/5" : "border-dashed"
+      }`}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{p.nombre}</p>
+        <p className="text-xs text-muted-foreground">
+          {p.categoria}
+          {p.tallaONumero && ` · Talla ${p.tallaONumero}`}
+          {" · "}
+          {delInventario ? (
+            <>
+              Del inventario
+              {p.prendaExistente && (
+                <>
+                  {" "}
+                  <span className="font-mono">{p.prendaExistente.codigo}</span>
+                </>
+              )}
+            </>
+          ) : p.propietario === "Personal" ? (
+            "Mía"
+          ) : (
+            "Del ballet"
+          )}
+        </p>
+        {rechazada && p.motivoRechazo && (
+          <p className="mt-1 text-xs text-destructive">{p.motivoRechazo}</p>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {rechazada ? (
+          <Badge variant="destructive">Rechazada</Badge>
+        ) : (
+          <Badge variant="secondary">Pendiente</Badge>
+        )}
+        {/* Las elegidas del inventario no se editan: sus datos son los de la prenda */}
+        {!delInventario && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            onClick={onEditar}
+            aria-label={`Editar ${p.nombre}`}
+            title={rechazada ? "Corregir y reenviar" : "Editar"}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9"
+          onClick={onEliminar}
+          disabled={eliminando}
+          aria-label={`Eliminar ${p.nombre}`}
+          title="Eliminar"
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
     </div>
   );
 }

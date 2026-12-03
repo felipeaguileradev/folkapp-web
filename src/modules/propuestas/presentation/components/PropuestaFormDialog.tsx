@@ -46,6 +46,8 @@ interface PropuestaFormDialogProps {
   onSaved: () => void;
   /** Si viene, el formulario edita esta anotación en vez de crear una nueva */
   propuesta?: Propuesta | null;
+  /** Cuadro preseleccionado al anotar una prenda nueva */
+  cuadroIdInicial?: string;
 }
 
 export function PropuestaFormDialog({
@@ -55,10 +57,13 @@ export function PropuestaFormDialog({
   generoPorDefecto,
   onSaved,
   propuesta = null,
+  cuadroIdInicial = "",
 }: PropuestaFormDialogProps) {
   const isEditing = propuesta !== null;
   const [nombre, setNombre] = useState(propuesta?.nombre ?? "");
-  const [cuadroId, setCuadroId] = useState(propuesta?.cuadroId ?? "");
+  const [cuadroId, setCuadroId] = useState(
+    propuesta?.cuadroId ?? cuadroIdInicial,
+  );
   const [categoria, setCategoria] = useState<Categoria | "">(
     propuesta?.categoria ?? "",
   );

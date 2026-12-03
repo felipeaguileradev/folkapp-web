@@ -4,8 +4,8 @@ export default function BailarinLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-dvh p-3 sm:p-6">
-      <main className="mx-auto max-w-2xl bg-card rounded-[26px] px-5 py-6 sm:px-8">
+    <div className="min-h-dvh p-2 sm:p-4">
+      <main className="min-h-[calc(100dvh-1rem)] rounded-[26px] bg-card px-4 py-5 sm:min-h-[calc(100dvh-2rem)] sm:px-8 sm:py-7">
         {children}
       </main>
     </div>
