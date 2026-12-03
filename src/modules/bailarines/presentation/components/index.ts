@@ -7,3 +7,7 @@ export { BailarinForm } from "./BailarinForm";
 export { BailarinFormDialog } from "./BailarinFormDialog";
 export { TallasSection } from "./TallasSection";
 export { AsignarPrendaBailarinDialog } from "./AsignarPrendaBailarinDialog";
+export { BailarinTable } from "./BailarinTable";
+export { BailarinEstadoChips } from "./BailarinEstadoChips";
+export { BailarinesEmptyState } from "./BailarinesEmptyState";
+export { BailarinesSkeleton } from "./BailarinesSkeleton";

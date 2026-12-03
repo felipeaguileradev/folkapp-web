@@ -12,7 +12,20 @@ export interface BailarinFilters {
   cuadroId?: string;
   genero?: GeneroBailarin;
   activo?: boolean;
+  /** Texto a buscar en el nombre completo (coincidencia parcial, sin distinguir mayúsculas) */
+  q?: string;
+  /** Solo bailarines sin ningún cuadro asignado (excluye a cuadroId) */
+  sinCuadro?: boolean;
 }
+
+/** Criterios de orden del listado */
+export type BailarinOrden = "nombre" | "ingreso" | "prendas";
+
+export const BAILARIN_ORDENES: readonly BailarinOrden[] = [
+  "nombre",
+  "ingreso",
+  "prendas",
+];
 
 /** Contrato del repositorio de bailarines */
 export interface BailarinRepository {
@@ -20,6 +33,8 @@ export interface BailarinRepository {
   findAll(
     filters: BailarinFilters,
     pagination: Pagination,
+    /** Por defecto "nombre" (alfabético) */
+    orden?: BailarinOrden,
   ): Promise<PaginatedResult<Bailarin>>;
   findByCuadro(cuadroId: string): Promise<Bailarin[]>;
   create(bailarin: CreateBailarinDTO): Promise<Bailarin>;
