@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -153,6 +153,9 @@ function agruparPorCuadro(
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
+/** Bajo el breakpoint md de Tailwind (768px) */
+const MEDIA_MOVIL = "(max-width: 767px)";
+
 export function MisPrendasContent({
   nombreBailarin,
   genero,
@@ -172,12 +175,24 @@ export function MisPrendasContent({
   const [isInventarioOpen, setIsInventarioOpen] = useState(false);
   // Obligatoria faltante con la que se abre el inventario (botón "Buscar")
   const [obligatoriaInicial, setObligatoriaInicial] = useState("");
-  // Cuadros minimizados (solo se ve el encabezado de la tarjeta)
-  const [cerrados, setCerrados] = useState<Set<string>>(new Set());
+  // Cuadros minimizados (solo se ve el encabezado de la tarjeta).
+  // null = aún sin tocar: minimizadas en móvil y abiertas en escritorio,
+  // resuelto con CSS para que no parpadee al cargar.
+  const [cerrados, setCerrados] = useState<Set<string> | null>(null);
+  const [esMovil, setEsMovil] = useState<boolean | null>(null);
 
-  const toggleCuadro = (cuadroId: string) => {
-    setCerrados((prev) => {
-      const next = new Set(prev);
+  useEffect(() => {
+    setEsMovil(window.matchMedia(MEDIA_MOVIL).matches);
+  }, []);
+
+  /** Estado actual concreto (resuelve el valor por defecto según pantalla) */
+  const cerradosActuales = (ids: string[]) =>
+    cerrados ??
+    (window.matchMedia(MEDIA_MOVIL).matches ? new Set(ids) : new Set<string>());
+
+  const toggleCuadro = (cuadroId: string, ids: string[]) => {
+    setCerrados(() => {
+      const next = new Set(cerradosActuales(ids));
       if (next.has(cuadroId)) next.delete(cuadroId);
       else next.add(cuadroId);
       return next;
@@ -247,6 +262,10 @@ export function MisPrendasContent({
     bajas,
     Array.from(new Set(obligatorias.map((o) => o.cuadroId))),
   );
+  const idsGrupos = grupos.map((g) => g.cuadroId);
+  const todosCerrados = cerrados
+    ? idsGrupos.every((id) => cerrados.has(id))
+    : esMovil === true;
   const obligatoriasPorCuadro = new Map<string, ObligatoriaPortal[]>();
   for (const o of obligatorias) {
     const lista = obligatoriasPorCuadro.get(o.cuadroId) ?? [];
@@ -327,14 +346,10 @@ export function MisPrendasContent({
                 variant="ghost"
                 size="sm"
                 onClick={() =>
-                  setCerrados(
-                    cerrados.size === grupos.length
-                      ? new Set()
-                      : new Set(grupos.map((g) => g.cuadroId)),
-                  )
+                  setCerrados(todosCerrados ? new Set() : new Set(idsGrupos))
                 }
               >
-                {cerrados.size === grupos.length ? (
+                {todosCerrados ? (
                   <>
                     <ChevronsUpDown className="h-4 w-4" />
                     Expandir todos
@@ -350,21 +365,30 @@ export function MisPrendasContent({
           )}
           <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
             {grupos.map((g) => {
-              const abierto = !cerrados.has(g.cuadroId);
+              // null: sin tocar, lo decide el CSS según el ancho de pantalla
+              const abierto: boolean | null = cerrados
+                ? !cerrados.has(g.cuadroId)
+                : null;
               return (
                 <Card key={g.cuadroId}>
                   <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
                     <h3 className="min-w-0 flex-1">
                       <button
                         type="button"
-                        onClick={() => toggleCuadro(g.cuadroId)}
-                        aria-expanded={abierto}
+                        onClick={() => toggleCuadro(g.cuadroId, idsGrupos)}
+                        aria-expanded={
+                          abierto ?? (esMovil === null ? undefined : !esMovil)
+                        }
                         aria-controls={`cuadro-${g.cuadroId}`}
                         className="-m-1 flex w-full min-w-0 items-start gap-2 rounded-md p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <ChevronDown
                           className={`-mt-px h-5 w-5 shrink-0 text-muted-foreground transition-transform duration-200 ${
-                            abierto ? "" : "-rotate-90"
+                            abierto === null
+                              ? "-rotate-90 md:rotate-0"
+                              : abierto
+                                ? ""
+                                : "-rotate-90"
                           }`}
                         />
                         <span className="min-w-0">
@@ -408,10 +432,12 @@ export function MisPrendasContent({
                       Agregar
                     </Button>
                   </CardHeader>
-                  {abierto && (
+                  {abierto !== false && (
                     <CardContent
                       id={`cuadro-${g.cuadroId}`}
-                      className="space-y-4"
+                      className={`space-y-4 ${
+                        abierto === null ? "hidden md:block" : ""
+                      }`}
                     >
                       {(() => {
                         const esPendiente = (item: Item) =>
