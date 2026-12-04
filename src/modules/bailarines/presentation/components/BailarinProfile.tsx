@@ -380,7 +380,7 @@ export function BailarinProfile({
                 )}
 
                 {seccion.requeridos.length > 0 && (
-                  <div className="space-y-1.5">
+                  <div className={GRID_PRENDAS}>
                     {seccion.requeridos.map((req) =>
                       req.prenda ? (
                         <FilaPrenda
@@ -424,13 +424,15 @@ export function BailarinProfile({
                         Otras prendas
                       </p>
                     )}
-                    {seccion.otras.map((prenda) => (
-                      <FilaPrenda
-                        key={prenda.id}
-                        prenda={prenda}
-                        {...accionesFila}
-                      />
-                    ))}
+                    <div className={GRID_PRENDAS}>
+                      {seccion.otras.map((prenda) => (
+                        <FilaPrenda
+                          key={prenda.id}
+                          prenda={prenda}
+                          {...accionesFila}
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
               </section>
@@ -652,6 +654,13 @@ function AccionIcono({
     </TooltipProvider>
   );
 }
+
+/**
+ * Rejilla de prendas de un cuadro: tantas columnas como quepan con un ancho
+ * mínimo de 18rem, hasta un máximo de 4 (gap-2 → 3 huecos de 0.5rem).
+ */
+const GRID_PRENDAS =
+  "grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,max(18rem,calc((100%-1.5rem)/4))),1fr))]";
 
 function FilaPrenda({
   prenda,
