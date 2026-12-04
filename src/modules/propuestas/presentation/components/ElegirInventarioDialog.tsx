@@ -258,7 +258,7 @@ export function ElegirInventarioDialog({
           : `${agregadas} prendas agregadas`,
       description:
         omitidas > 0
-          ? `${omitidas} ya estaban anotadas o asignadas a ti`
+          ? `${omitidas} ya estaban anotadas o ya no están disponibles`
           : "Quedan pendientes de revisión",
     });
     onSaved();
